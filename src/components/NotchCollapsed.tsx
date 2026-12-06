@@ -1,4 +1,4 @@
-import type { AgentSnapshot, MediaState, PrayerAlert, SystemVitals } from "../types";
+import type { AgentSnapshot, BatteryInfo, MediaState, PrayerAlert } from "../types";
 import { formatElapsed, formatTimerMMSS } from "../lib/uzbek";
 import { AntikEyes } from "./AntikEyes";
 import { BatteryBadge } from "./BatteryBadge";
@@ -10,7 +10,7 @@ interface NotchCollapsedProps {
   focusRunning: boolean;
   focusRemainingSecs: number;
   prayerAlert: PrayerAlert | null;
-  vitals: SystemVitals;
+  battery: BatteryInfo;
   onExpand: () => void;
 }
 
@@ -21,7 +21,7 @@ export function NotchCollapsed({
   focusRunning,
   focusRemainingSecs,
   prayerAlert,
-  vitals,
+  battery,
   onExpand,
 }: NotchCollapsedProps) {
   const isWorking = agent.status === "working";
@@ -100,19 +100,14 @@ export function NotchCollapsed({
       </div>
 
       {/* Center: Cute blinking & cursor-glancing Antik eyes */}
-      <AntikEyes
-        cursorNx={vitals.cursorNx}
-        cursorNy={vitals.cursorNy}
-        tone={eyeTone}
-        size="md"
-      />
+      <AntikEyes tone={eyeTone} size="md" />
 
       {/* Right: Battery percentage right next to the eyes */}
       <div className="flex items-center justify-end gap-1.5 min-w-[58px]">
-        {vitals.hasBattery ? (
+        {battery.hasBattery ? (
           <BatteryBadge
-            percent={vitals.batteryPercent}
-            isCharging={vitals.isCharging}
+            percent={battery.batteryPercent}
+            isCharging={battery.isCharging}
             compact
           />
         ) : (

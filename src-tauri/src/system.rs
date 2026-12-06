@@ -1,22 +1,18 @@
 use serde::Serialize;
+use std::sync::{Arc, Mutex};
+use tauri::{Emitter, WebviewWindow};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SystemVitals {
-    /// Horizontal cursor offset normalized to -1.0 (far left) .. +1.0 (far right) from top-center notch
-    pub cursor_nx: f32,
-    /// Vertical cursor offset normalized to 0.0 (top edge) .. +1.0 (bottom edge)
-    pub cursor_ny: f32,
+pub struct BatteryInfo {
     pub has_battery: bool,
     pub battery_percent: u8,
     pub is_charging: bool,
 }
 
-impl Default for SystemVitals {
+impl Default for BatteryInfo {
     fn default() -> Self {
         Self {
-            cursor_nx: 0.0,
-            cursor_ny: 0.0,
             has_battery: false,
             battery_percent: 100,
             is_charging: false,
@@ -24,43 +20,167 @@ impl Default for SystemVitals {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CursorPoint {
+    pub nx: f32,
+    pub ny: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct IslandHitState {
+    pub expanded: bool,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Default for IslandHitState {
+    fn default() -> Self {
+        Self {
+            expanded: false,
+            width: 236.0,
+            height: 40.0,
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
-pub fn read_system_vitals() -> SystemVitals {
-    use windows::Win32::Foundation::POINT;
+pub fn disable_dwm_edge_shadow(window: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    };
+
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0 as _);
+        unsafe {
+            let corner_pref = DWMWCP_DONOTROUND;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner_pref as *const _ as *const _,
+                std::mem::size_of_val(&corner_pref) as u32,
+            );
+
+            let ncrp = DWMNCRP_DISABLED;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_NCRENDERING_POLICY,
+                &ncrp as *const _ as *const _,
+                std::mem::size_of_val(&ncrp) as u32,
+            );
+
+            // 0xFFFFFFFE = DWMWA_COLOR_NONE (removes Windows 11 1px ghost border)
+            let no_border: u32 = 0xFFFFFFFE;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &no_border as *const _ as *const _,
+                std::mem::size_of_val(&no_border) as u32,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn disable_dwm_edge_shadow(_window: &WebviewWindow) {}
+
+#[cfg(target_os = "windows")]
+pub fn read_battery_info() -> BatteryInfo {
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+
+    let mut info = BatteryInfo::default();
+    unsafe {
+        let mut power = SYSTEM_POWER_STATUS::default();
+        if GetSystemPowerStatus(&mut power).is_ok() {
+            let no_battery = (power.BatteryFlag & 128) != 0 || power.BatteryLifePercent == 255;
+            if !no_battery {
+                info.has_battery = true;
+                info.battery_percent = power.BatteryLifePercent.min(100);
+                info.is_charging = power.ACLineStatus == 1;
+            }
+        }
+    }
+    info
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn read_battery_info() -> BatteryInfo {
+    BatteryInfo::default()
+}
+
+/// Native Windows cursor tracker that:
+/// 1. Toggles click-through (`set_ignore_cursor_events`) instantaneously without EVER resizing the OS window
+///    -> eliminates WebView2 resize stutter completely!
+/// 2. Emits lightweight `cursor-pos` events for AntikEyes only when cursor moves noticeably.
+#[cfg(target_os = "windows")]
+pub fn start_cursor_hit_loop(window: WebviewWindow, hit_state: Arc<Mutex<IslandHitState>>) {
+    use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
     };
 
-    let mut vitals = SystemVitals::default();
+    std::thread::spawn(move || {
+        let mut ignoring = true;
+        let _ = window.set_ignore_cursor_events(true);
 
-    unsafe {
-        let mut pt = POINT::default();
-        if GetCursorPos(&mut pt).is_ok() {
-            let sw = GetSystemMetrics(SM_CXSCREEN).max(1) as f32;
-            let sh = GetSystemMetrics(SM_CYSCREEN).max(1) as f32;
-            let nx = ((pt.x as f32 / sw) * 2.0 - 1.0).clamp(-1.0, 1.0);
-            let ny = (pt.y as f32 / sh).clamp(0.0, 1.0);
-            vitals.cursor_nx = nx;
-            vitals.cursor_ny = ny;
-        }
+        let mut last_emitted_nx = 0.0f32;
+        let mut last_emitted_ny = 0.0f32;
+        let mut tick_count: u32 = 0;
 
-        let mut power = SYSTEM_POWER_STATUS::default();
-        if GetSystemPowerStatus(&mut power).is_ok() {
-            // 128 = No system battery, 255 = Unknown status
-            let no_battery = (power.BatteryFlag & 128) != 0 || power.BatteryLifePercent == 255;
-            if !no_battery {
-                vitals.has_battery = true;
-                vitals.battery_percent = power.BatteryLifePercent.min(100);
-                vitals.is_charging = power.ACLineStatus == 1;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(28));
+            tick_count = tick_count.wrapping_add(1);
+
+            let mut pt = POINT::default();
+            let ok = unsafe { GetCursorPos(&mut pt).is_ok() };
+            if !ok {
+                continue;
+            }
+
+            let scale = window
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| m.scale_factor())
+                .unwrap_or(1.0);
+
+            let sw_phys = unsafe { GetSystemMetrics(SM_CXSCREEN).max(1) as f64 };
+            let sh_phys = unsafe { GetSystemMetrics(SM_CYSCREEN).max(1) as f64 };
+
+            let (active_w, active_h) = hit_state
+                .lock()
+                .map(|s| (s.width * scale, s.height * scale))
+                .unwrap_or((236.0 * scale, 40.0 * scale));
+
+            let half_w = active_w / 2.0 + 6.0 * scale;
+            let center_x = sw_phys / 2.0;
+            let inside = (pt.x as f64) >= (center_x - half_w)
+                && (pt.x as f64) <= (center_x + half_w)
+                && (pt.y as f64) >= 0.0
+                && (pt.y as f64) <= (active_h + 6.0 * scale);
+
+            let should_ignore = !inside;
+            if should_ignore != ignoring {
+                ignoring = should_ignore;
+                let _ = window.set_ignore_cursor_events(ignoring);
+                let _ = window.emit("notch-pointer", inside);
+            }
+
+            // Emit throttled cursor vector for AntikEyes (~10Hz max, only if moved)
+            if tick_count % 4 == 0 {
+                let nx = (((pt.x as f64 / sw_phys) * 2.0 - 1.0) as f32).clamp(-1.0, 1.0);
+                let ny = ((pt.y as f64 / sh_phys) as f32).clamp(0.0, 1.0);
+                if (nx - last_emitted_nx).abs() > 0.03 || (ny - last_emitted_ny).abs() > 0.03 {
+                    last_emitted_nx = nx;
+                    last_emitted_ny = ny;
+                    let _ = window.emit("cursor-pos", CursorPoint { nx, ny });
+                }
             }
         }
-    }
-
-    vitals
+    });
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn read_system_vitals() -> SystemVitals {
-    SystemVitals::default()
-}
+pub fn start_cursor_hit_loop(_window: WebviewWindow, _hit_state: Arc<Mutex<IslandHitState>>) {}

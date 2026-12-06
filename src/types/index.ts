@@ -114,10 +114,13 @@ export interface WeatherInfo {
   updatedAt: number;
 }
 
-export interface SystemVitals {
-  cursorNx: number;
-  cursorNy: number;
+export interface BatteryInfo {
   hasBattery: boolean;
   batteryPercent: number;
   isCharging: boolean;
+}
+
+export interface CursorPoint {
+  nx: number;
+  ny: number;
 }

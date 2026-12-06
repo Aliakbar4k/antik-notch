@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { SystemVitals } from "../types";
-import { getSystemVitals, isTauri } from "../lib/tauri";
+import type { BatteryInfo } from "../types";
+import { getBatteryInfo, isTauri } from "../lib/tauri";
 
 interface WebBatteryManager {
   level: number;
@@ -9,61 +9,49 @@ interface WebBatteryManager {
   removeEventListener: (type: string, listener: () => void) => void;
 }
 
-const DEFAULT_VITALS: SystemVitals = {
-  cursorNx: 0,
-  cursorNy: 0.2,
+const DEFAULT_BATTERY: BatteryInfo = {
   hasBattery: true,
   batteryPercent: 86,
   isCharging: false,
 };
 
 /**
- * Provides live desktop cursor coordinates (normalized relative to top-center notch)
- * and real Windows battery percentage + charging state.
- * Works natively via Win32 in Tauri and gracefully via mousemove + Web Battery API in browser.
+ * Lightweight battery monitor (polls every 15s in Tauri so App never stutters or re-renders unnecessarily).
  */
-export function useSystemVitals(): SystemVitals {
-  const [vitals, setVitals] = useState<SystemVitals>(DEFAULT_VITALS);
+export function useBattery(): BatteryInfo {
+  const [battery, setBattery] = useState<BatteryInfo>(DEFAULT_BATTERY);
 
   useEffect(() => {
-    const inTauri = isTauri();
-
-    if (inTauri) {
+    if (isTauri()) {
       let active = true;
       const poll = async () => {
-        const next = await getSystemVitals();
+        const next = await getBatteryInfo();
         if (active && next) {
-          setVitals(next);
+          setBattery((prev) =>
+            prev.hasBattery === next.hasBattery &&
+            prev.batteryPercent === next.batteryPercent &&
+            prev.isCharging === next.isCharging
+              ? prev
+              : next
+          );
         }
       };
       poll();
-      // Poll ~12 times/sec for silky cursor glancing + live battery updates
-      const id = window.setInterval(poll, 85);
+      const id = window.setInterval(poll, 15000);
       return () => {
         active = false;
         window.clearInterval(id);
       };
     }
 
-    // Browser preview mode: real mouse tracking + navigator.getBattery()
-    const onMouseMove = (e: MouseEvent) => {
-      const sw = Math.max(1, window.innerWidth);
-      const sh = Math.max(1, window.innerHeight);
-      const cursorNx = Math.max(-1, Math.min(1, (e.clientX / sw) * 2 - 1));
-      const cursorNy = Math.max(0, Math.min(1, e.clientY / sh));
-      setVitals((prev) => ({ ...prev, cursorNx, cursorNy }));
-    };
-    window.addEventListener("mousemove", onMouseMove, { passive: true });
-
     let batteryObj: WebBatteryManager | null = null;
     const syncBattery = () => {
       if (!batteryObj) return;
-      setVitals((prev) => ({
-        ...prev,
+      setBattery({
         hasBattery: true,
-        batteryPercent: Math.round(batteryObj!.level * 100),
-        isCharging: Boolean(batteryObj!.charging),
-      }));
+        batteryPercent: Math.round(batteryObj.level * 100),
+        isCharging: Boolean(batteryObj.charging),
+      });
     };
 
     const nav = navigator as Navigator & { getBattery?: () => Promise<WebBatteryManager> };
@@ -80,7 +68,6 @@ export function useSystemVitals(): SystemVitals {
     }
 
     return () => {
-      window.removeEventListener("mousemove", onMouseMove);
       if (batteryObj) {
         batteryObj.removeEventListener("levelchange", syncBattery);
         batteryObj.removeEventListener("chargingchange", syncBattery);
@@ -88,5 +75,5 @@ export function useSystemVitals(): SystemVitals {
     };
   }, []);
 
-  return vitals;
+  return battery;
 }

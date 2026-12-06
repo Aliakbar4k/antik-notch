@@ -7,13 +7,13 @@ import {
   listenEvent,
   openShelfFile,
   revealShelfFile,
-  setIslandBounds,
+  setIslandHitRegion,
 } from "./lib/tauri";
 import { useAntigravity } from "./hooks/useAntigravity";
 import { useMedia } from "./hooks/useMedia";
 import { useFocusTimer } from "./hooks/useFocusTimer";
 import { usePrayerTimes } from "./hooks/usePrayerTimes";
-import { useSystemVitals } from "./hooks/useSystemVitals";
+import { useBattery } from "./hooks/useSystemVitals";
 import { NotchCollapsed } from "./components/NotchCollapsed";
 import { TopStatusBar } from "./components/TopStatusBar";
 import { BottomDock } from "./components/BottomDock";
@@ -93,7 +93,7 @@ export function App() {
 
   const focus = useFocusTimer();
   const prayer = usePrayerTimes();
-  const vitals = useSystemVitals();
+  const battery = useBattery();
 
   // File Shelf state
   const [shelfFiles, setShelfFiles] = useState<ShelfFileInfo[]>([]);
@@ -174,7 +174,23 @@ export function App() {
 
   const hasBanner = Boolean(prayer.activeAlert || focus.waterToast);
 
-  // Sync Tauri transparent window bounds with animation timing so morph never clips
+  // Compute exact dynamic target geometry for zero-stutter liquid morphing
+  const hasLiveCollapsedActivity =
+    agent.status !== "idle" ||
+    Boolean(prayer.activeAlert) ||
+    focus.isRunning ||
+    media.isPlaying;
+
+  const collapsedWidth = prayer.activeAlert
+    ? 272
+    : hasLiveCollapsedActivity
+      ? 260
+      : 228;
+  const expandedWidth = 652;
+  const expandedHeight = hasBanner ? 260 : 222;
+  const collapsedHeight = 36;
+
+  // Update Rust click-through hit region WITHOUT resizing the OS window (0 stutter!)
   useEffect(() => {
     if (!inTauri) return;
     if (boundsTimerRef.current) {
@@ -182,15 +198,31 @@ export function App() {
       boundsTimerRef.current = null;
     }
     if (expanded) {
-      // Expand OS window immediately before CSS spring bloom
-      setIslandBounds(680, hasBanner ? 296 : 254);
+      setIslandHitRegion(true, expandedWidth, expandedHeight);
     } else {
-      // Wait for liquid tuck-in animation to complete before shrinking OS window
       boundsTimerRef.current = window.setTimeout(() => {
-        setIslandBounds(294, 50);
-      }, 370);
+        setIslandHitRegion(false, collapsedWidth, collapsedHeight);
+      }, 280);
     }
-  }, [inTauri, expanded, hasBanner]);
+  }, [inTauri, expanded, expandedWidth, expandedHeight, collapsedWidth, collapsedHeight]);
+
+  // Listen to native Rust pointer enter/leave on the notch hit region for instant zero-lag hover-open
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlisten: (() => void) | null = null;
+    listenEvent<boolean>("notch-pointer", (inside) => {
+      if (inside) {
+        handleShellMouseEnter();
+      } else {
+        handleShellMouseLeave();
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, [inTauri, handleShellMouseEnter, handleShellMouseLeave]);
 
   // Listen to global shortcut Ctrl+Alt+T from Tauri or browser keyboard
   useEffect(() => {
@@ -368,33 +400,17 @@ export function App() {
     setTodos((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Compute exact dynamic target geometry for true Nusa liquid morphing
-  const hasLiveCollapsedActivity =
-    agent.status !== "idle" ||
-    Boolean(prayer.activeAlert) ||
-    focus.isRunning ||
-    media.isPlaying;
-
-  const collapsedWidth = prayer.activeAlert
-    ? 272
-    : hasLiveCollapsedActivity
-      ? 260
-      : 228;
-  const expandedWidth = 652;
-  const expandedHeight = hasBanner ? 260 : 222;
-  const collapsedHeight = 36;
-
   const islandBorderAccent = expanded
     ? agent.status === "working"
-      ? "border-cyan-400/25 shadow-[0_24px_64px_rgba(6,182,212,0.18),0_20px_54px_rgba(0,0,0,0.88)]"
+      ? "border-cyan-400/35"
       : agent.status === "done_unread"
-        ? "border-teal-300/30 shadow-[0_24px_64px_rgba(45,212,191,0.2),0_20px_54px_rgba(0,0,0,0.88)]"
-        : "border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.9)]"
-    : "border-white/[0.09] shadow-[0_10px_28px_rgba(0,0,0,0.82)]";
+        ? "border-teal-300/40"
+        : "border-white/[0.13]"
+    : "border-white/[0.12]";
 
   const islandContent = (
     <div className="flex w-full flex-col items-center pt-0">
-      {/* SINGLE PERSISTENT MORPHING SHELL (Nusa-style liquid spring) */}
+      {/* SINGLE PERSISTENT MORPHING SHELL — ZERO outer dark shadow, ZERO backdrop-blur, ZERO OS window resize */}
       <div
         onMouseEnter={handleShellMouseEnter}
         onMouseLeave={handleShellMouseLeave}
@@ -405,11 +421,11 @@ export function App() {
           borderBottomLeftRadius: expanded ? "26px" : "20px",
           borderBottomRightRadius: expanded ? "26px" : "20px",
         }}
-        className={`relative overflow-hidden antik-surface border-x border-b backdrop-blur-2xl will-change-[width,height] ${
+        className={`relative overflow-hidden antik-surface border-x border-b will-change-[width,height] ${
           expanded ? "antik-morph-open" : "antik-morph-close"
         } ${islandBorderAccent}`}
       >
-        {/* Collapsed Notch Layer — smoothly fades & shrinks out as island blooms */}
+        {/* Collapsed Notch Layer */}
         <div
           className={`absolute inset-x-0 top-0 antik-pill-fade ${
             expanded
@@ -424,7 +440,7 @@ export function App() {
             focusRunning={focus.isRunning}
             focusRemainingSecs={focus.remainingSecs}
             prayerAlert={prayer.activeAlert}
-            vitals={vitals}
+            battery={battery}
             onExpand={() => {
               clearHoverTimers();
               setExpanded(true);
@@ -433,13 +449,13 @@ export function App() {
           />
         </div>
 
-        {/* Expanded Island Layer — fixed inner width so content never reflows during morph! */}
+        {/* Expanded Island Layer — pure GPU opacity + transform (no blur filter!) */}
         <div
           style={{ width: `${expandedWidth}px` }}
-          className={`mx-auto ${
+          className={`mx-auto will-change-[opacity,transform] ${
             expanded
-              ? "antik-content-enter opacity-100 translate-y-0 scale-100 blur-0 pointer-events-auto"
-              : "antik-content-exit opacity-0 -translate-y-2 scale-[0.94] blur-[6px] pointer-events-none"
+              ? "antik-content-enter opacity-100 translate-y-0 scale-100 pointer-events-auto"
+              : "antik-content-exit opacity-0 -translate-y-1.5 scale-[0.96] pointer-events-none"
           }`}
         >
           <TopStatusBar
@@ -447,7 +463,7 @@ export function App() {
             agent={agent}
             media={media}
             nextPrayer={prayer.nextPrayer}
-            vitals={vitals}
+            battery={battery}
             pinned={pinned}
             onTogglePin={() => setPinned((p) => !p)}
             onSelectTab={handleSelectTab}

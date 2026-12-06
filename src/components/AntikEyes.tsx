@@ -1,159 +1,190 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import type { CursorPoint } from "../types";
+import { isTauri, listenEvent } from "../lib/tauri";
 
 interface AntikEyesProps {
-  cursorNx: number;
-  cursorNy: number;
   tone?: "idle" | "working" | "done_blue" | "done_green" | "prayer";
   size?: "sm" | "md";
 }
 
 /**
- * Playful glowing twin eyes for Antik Notch:
+ * Zero-rerender playful glowing twin eyes for Antik Notch:
+ * Updates DOM transforms directly via refs so cursor motion causes ZERO React re-renders!
  * - Natural randomized single & occasional double blinks
- * - Periodically glances toward the user's cursor (and perks up when cursor moves near the notch),
- *   then drifts gently back to center so it feels alive without staring nonstop.
+ * - Periodically glances toward the user's cursor, then drifts gently back to center
  */
-export function AntikEyes({
-  cursorNx,
-  cursorNy,
-  tone = "idle",
-  size = "md",
-}: AntikEyesProps) {
-  const [glancing, setGlancing] = useState(false);
-  const [blinking, setBlinking] = useState(false);
+export function AntikEyes({ tone = "idle", size = "md" }: AntikEyesProps) {
+  const groupRef = useRef<HTMLDivElement | null>(null);
+  const leftEyeRef = useRef<HTMLSpanElement | null>(null);
+  const rightEyeRef = useRef<HTMLSpanElement | null>(null);
 
-  const cursorRef = useRef({ nx: cursorNx, ny: cursorNy });
-  const lastMoveRef = useRef({ nx: cursorNx, ny: cursorNy, at: Date.now() });
-  const glanceTimeoutRef = useRef<number | null>(null);
+  const cursorRef = useRef({ nx: 0, ny: 0.2 });
+  const glancingRef = useRef(false);
+  const blinkingRef = useRef(false);
+  const lastQuickGlanceRef = useRef(0);
 
-  // Track latest cursor position & trigger playful glance when cursor darts or approaches top
+  const maxX = size === "md" ? 5.5 : 3.0;
+  const maxY = size === "md" ? 2.4 : 1.4;
+
   useEffect(() => {
-    const prev = cursorRef.current;
-    const delta = Math.hypot(cursorNx - prev.nx, cursorNy - prev.ny);
-    cursorRef.current = { nx: cursorNx, ny: cursorNy };
+    const applyTransforms = () => {
+      const group = groupRef.current;
+      const left = leftEyeRef.current;
+      const right = rightEyeRef.current;
+      if (!group || !left || !right) return;
 
-    const now = Date.now();
-    const nearNotch = cursorNy < 0.16 && Math.abs(cursorNx) < 0.45;
-    const suddenMove = delta > 0.22 && now - lastMoveRef.current.at > 1800;
+      const { nx, ny } = cursorRef.current;
+      const glancing = glancingRef.current;
+      const blinking = blinkingRef.current;
 
-    if (nearNotch || suddenMove) {
-      lastMoveRef.current = { nx: cursorNx, ny: cursorNy, at: now };
-      setGlancing(true);
-      if (glanceTimeoutRef.current) window.clearTimeout(glanceTimeoutRef.current);
-      glanceTimeoutRef.current = window.setTimeout(() => {
-        setGlancing(false);
-      }, nearNotch ? 2100 : 1700);
+      const ox = glancing ? nx * maxX : 0;
+      const oy = glancing ? (ny - 0.15) * maxY : 0;
+      group.style.transform = `translate3d(${ox.toFixed(2)}px, ${oy.toFixed(2)}px, 0)`;
+
+      const scaleY = blinking ? 0.12 : 1;
+      const lx = glancing ? 1 + (nx < 0 ? 0.08 : -0.05) : 1;
+      const rx = glancing ? 1 + (nx > 0 ? 0.08 : -0.05) : 1;
+      left.style.transform = `scale(${lx}, ${scaleY})`;
+      right.style.transform = `scale(${rx}, ${scaleY})`;
+    };
+
+    let quickTimeout: number | null = null;
+
+    const handleCursor = (nx: number, ny: number) => {
+      const prev = cursorRef.current;
+      const delta = Math.hypot(nx - prev.nx, ny - prev.ny);
+      cursorRef.current = { nx, ny };
+
+      const now = Date.now();
+      const nearNotch = ny < 0.16 && Math.abs(nx) < 0.45;
+      const suddenMove = delta > 0.2 && now - lastQuickGlanceRef.current > 2000;
+
+      if (nearNotch || suddenMove) {
+        lastQuickGlanceRef.current = now;
+        glancingRef.current = true;
+        if (quickTimeout) window.clearTimeout(quickTimeout);
+        quickTimeout = window.setTimeout(() => {
+          glancingRef.current = false;
+          applyTransforms();
+        }, nearNotch ? 1900 : 1500);
+      }
+
+      if (glancingRef.current) {
+        applyTransforms();
+      }
+    };
+
+    let unlistenTauri: (() => void) | null = null;
+    const onMouseMove = (e: MouseEvent) => {
+      const sw = Math.max(1, window.innerWidth);
+      const sh = Math.max(1, window.innerHeight);
+      handleCursor(
+        Math.max(-1, Math.min(1, (e.clientX / sw) * 2 - 1)),
+        Math.max(0, Math.min(1, e.clientY / sh))
+      );
+    };
+
+    if (isTauri()) {
+      listenEvent<CursorPoint>("cursor-pos", (pt) => {
+        if (pt) handleCursor(pt.nx, pt.ny);
+      }).then((fn) => {
+        unlistenTauri = fn;
+      });
+    } else {
+      window.addEventListener("mousemove", onMouseMove, { passive: true });
     }
-  }, [cursorNx, cursorNy]);
 
-  // Occasional ambient glance toward wherever the cursor currently rests
-  useEffect(() => {
-    let scheduleId: number | null = null;
-    let endId: number | null = null;
-
-    const scheduleNextGlance = () => {
-      const waitMs = 3400 + Math.random() * 4200; // Every ~3.4s - 7.6s
-      scheduleId = window.setTimeout(() => {
-        setGlancing(true);
-        const holdMs = 1500 + Math.random() * 1400; // Look for ~1.5s - 2.9s
-        endId = window.setTimeout(() => {
-          setGlancing(false);
-          scheduleNextGlance();
-        }, holdMs);
-      }, waitMs);
+    // Occasional ambient glance scheduler
+    let glanceSched: number | null = null;
+    let glanceEnd: number | null = null;
+    const scheduleGlance = () => {
+      glanceSched = window.setTimeout(() => {
+        glancingRef.current = true;
+        applyTransforms();
+        glanceEnd = window.setTimeout(() => {
+          glancingRef.current = false;
+          applyTransforms();
+          scheduleGlance();
+        }, 1500 + Math.random() * 1300);
+      }, 3600 + Math.random() * 4200);
     };
+    scheduleGlance();
 
-    scheduleNextGlance();
-    return () => {
-      if (scheduleId) window.clearTimeout(scheduleId);
-      if (endId) window.clearTimeout(endId);
-      if (glanceTimeoutRef.current) window.clearTimeout(glanceTimeoutRef.current);
-    };
-  }, []);
-
-  // Natural randomized blink scheduler (single + occasional cute double blink)
-  useEffect(() => {
-    let timerId: number | null = null;
-    let t1: number | null = null;
-    let t2: number | null = null;
-    let t3: number | null = null;
-
+    // Natural randomized blink scheduler
+    let blinkSched: number | null = null;
+    let b1: number | null = null;
+    let b2: number | null = null;
+    let b3: number | null = null;
     const scheduleBlink = () => {
-      const waitMs = 2800 + Math.random() * 3600;
-      timerId = window.setTimeout(() => {
-        setBlinking(true);
+      blinkSched = window.setTimeout(() => {
+        blinkingRef.current = true;
+        applyTransforms();
         const isDouble = Math.random() < 0.22;
-        t1 = window.setTimeout(() => {
-          setBlinking(false);
+        b1 = window.setTimeout(() => {
+          blinkingRef.current = false;
+          applyTransforms();
           if (isDouble) {
-            t2 = window.setTimeout(() => {
-              setBlinking(true);
-              t3 = window.setTimeout(() => {
-                setBlinking(false);
+            b2 = window.setTimeout(() => {
+              blinkingRef.current = true;
+              applyTransforms();
+              b3 = window.setTimeout(() => {
+                blinkingRef.current = false;
+                applyTransforms();
                 scheduleBlink();
-              }, 115);
-            }, 125);
+              }, 110);
+            }, 120);
           } else {
             scheduleBlink();
           }
-        }, 125);
-      }, waitMs);
+        }, 120);
+      }, 2800 + Math.random() * 3600);
     };
-
     scheduleBlink();
-    return () => {
-      if (timerId) window.clearTimeout(timerId);
-      if (t1) window.clearTimeout(t1);
-      if (t2) window.clearTimeout(t2);
-      if (t3) window.clearTimeout(t3);
-    };
-  }, []);
 
-  const maxX = size === "md" ? 5.5 : 3.2;
-  const maxY = size === "md" ? 2.6 : 1.6;
-  const offsetX = glancing ? cursorNx * maxX : 0;
-  const offsetY = glancing ? (cursorNy - 0.15) * maxY : 0;
+    return () => {
+      unlistenTauri?.();
+      window.removeEventListener("mousemove", onMouseMove);
+      if (quickTimeout) window.clearTimeout(quickTimeout);
+      if (glanceSched) window.clearTimeout(glanceSched);
+      if (glanceEnd) window.clearTimeout(glanceEnd);
+      if (blinkSched) window.clearTimeout(blinkSched);
+      if (b1) window.clearTimeout(b1);
+      if (b2) window.clearTimeout(b2);
+      if (b3) window.clearTimeout(b3);
+    };
+  }, [maxX, maxY]);
 
   const colorClass =
     tone === "prayer"
-      ? "bg-emerald-300 shadow-[0_0_10px_rgba(52,211,153,0.95)]"
+      ? "bg-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.9)]"
       : tone === "working"
-        ? "bg-cyan-300 shadow-[0_0_11px_rgba(34,211,238,0.95)]"
+        ? "bg-cyan-300 shadow-[0_0_9px_rgba(34,211,238,0.9)]"
         : tone === "done_blue"
-          ? "bg-teal-300 shadow-[0_0_11px_rgba(45,212,191,0.95)]"
+          ? "bg-teal-300 shadow-[0_0_9px_rgba(45,212,191,0.9)]"
           : tone === "done_green"
-            ? "bg-emerald-300 shadow-[0_0_10px_rgba(74,222,128,0.95)]"
-            : "bg-[#dffef7] shadow-[0_0_9px_rgba(153,246,228,0.78)]";
+            ? "bg-emerald-300 shadow-[0_0_8px_rgba(74,222,128,0.9)]"
+            : "bg-[#dffef7] shadow-[0_0_8px_rgba(153,246,228,0.75)]";
 
   const dims = size === "md" ? "h-[9.5px] w-[7px]" : "h-[6.5px] w-[5px]";
   const gap = size === "md" ? "gap-2.5" : "gap-1";
 
-  // Slight perspective scaling on the eye closer to the glance direction
-  const leftScaleX = glancing ? 1 + (cursorNx < 0 ? 0.08 : -0.05) : 1;
-  const rightScaleX = glancing ? 1 + (cursorNx > 0 ? 0.08 : -0.05) : 1;
-  const scaleY = blinking ? 0.12 : 1;
-
   return (
     <div
-      className={`flex items-center ${gap}`}
+      ref={groupRef}
+      className={`flex items-center will-change-transform ${gap}`}
       style={{
-        transform: `translate3d(${offsetX.toFixed(2)}px, ${offsetY.toFixed(2)}px, 0)`,
-        transition: "transform 480ms cubic-bezier(0.22, 1, 0.36, 1)",
+        transition: "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)",
       }}
     >
       <span
-        className={`block rounded-full transition-colors duration-500 ${dims} ${colorClass}`}
-        style={{
-          transform: `scale(${leftScaleX}, ${scaleY})`,
-          transition: "transform 120ms ease-out",
-        }}
+        ref={leftEyeRef}
+        className={`block rounded-full transition-colors duration-300 ${dims} ${colorClass}`}
+        style={{ transition: "transform 110ms ease-out" }}
       />
       <span
-        className={`block rounded-full transition-colors duration-500 ${dims} ${colorClass}`}
-        style={{
-          transform: `scale(${rightScaleX}, ${scaleY})`,
-          transition: "transform 120ms ease-out",
-        }}
+        ref={rightEyeRef}
+        className={`block rounded-full transition-colors duration-300 ${dims} ${colorClass}`}
+        style={{ transition: "transform 110ms ease-out" }}
       />
     </div>
   );

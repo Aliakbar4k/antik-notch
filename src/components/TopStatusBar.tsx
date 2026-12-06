@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronUp, Pin, PinOff } from "lucide-react";
-import type { AgentSnapshot, IslandTab, MediaState, SystemVitals } from "../types";
+import type { AgentSnapshot, BatteryInfo, IslandTab, MediaState } from "../types";
 import type { NextPrayerInfo } from "../lib/prayerApi";
 import { formatClock, formatUzDate, PRAYER_LABELS } from "../lib/uzbek";
 import { AntikEyes } from "./AntikEyes";
@@ -11,7 +11,7 @@ interface TopStatusBarProps {
   agent: AgentSnapshot;
   media: MediaState;
   nextPrayer: NextPrayerInfo;
-  vitals: SystemVitals;
+  battery: BatteryInfo;
   pinned: boolean;
   onTogglePin: () => void;
   onSelectTab: (tab: IslandTab) => void;
@@ -23,7 +23,7 @@ export function TopStatusBar({
   agent,
   media,
   nextPrayer,
-  vitals,
+  battery,
   pinned,
   onTogglePin,
   onSelectTab,
@@ -54,12 +54,7 @@ export function TopStatusBar({
           onClick={() => onSelectTab("home")}
           className="flex items-center gap-2 hover:opacity-95 cursor-pointer"
         >
-          <AntikEyes
-            cursorNx={vitals.cursorNx}
-            cursorNy={vitals.cursorNy}
-            tone={eyeTone}
-            size="sm"
-          />
+          <AntikEyes tone={eyeTone} size="sm" />
           <span className="font-bold tracking-wide text-white/90 text-[11.5px]">
             Antik
           </span>
@@ -94,10 +89,10 @@ export function TopStatusBar({
           </button>
         )}
 
-        {vitals.hasBattery && (
+        {battery.hasBattery && (
           <BatteryBadge
-            percent={vitals.batteryPercent}
-            isCharging={vitals.isCharging}
+            percent={battery.batteryPercent}
+            isCharging={battery.isCharging}
             compact
           />
         )}
