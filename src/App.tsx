@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Droplets, MoonStar, Play, X } from "lucide-react";
-import type { IslandTab, ShelfFileInfo, TodoItem } from "./types";
+import type { IslandTab, ShelfFileInfo, TodoColor, TodoFont, TodoItem } from "./types";
 import {
   copyShelfFile,
   inspectShelfFiles,
@@ -64,8 +64,22 @@ function loadTodos(): TodoItem[] {
     // Ignore
   }
   return [
-    { id: "1", text: "Antigravity hook'larini ulash", done: false, createdAt: Date.now() },
-    { id: "2", text: "GitHub repozitoriyasiga yuklash", done: false, createdAt: Date.now() },
+    {
+      id: "1",
+      text: "Antigravity hook'larini ulash",
+      done: false,
+      createdAt: Date.now(),
+      color: "cyan",
+      font: "bold",
+    },
+    {
+      id: "2",
+      text: "GitHub repozitoriyasiga yuklash",
+      done: false,
+      createdAt: Date.now(),
+      color: "emerald",
+      font: "normal",
+    },
   ];
 }
 
@@ -90,6 +104,7 @@ export function App() {
   const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const boundsTimerRef = useRef<number | null>(null);
+  const collapsedAtRef = useRef<number | null>(null);
   const lastWheelAtRef = useRef(0);
 
   const {
@@ -246,6 +261,22 @@ export function App() {
       unlisten?.();
     };
   }, [inTauri, handleShellMouseEnter, handleShellMouseLeave]);
+
+  // Return to Home tab if island stays closed for >= 1 minute (60s)
+  useEffect(() => {
+    if (!expanded) {
+      collapsedAtRef.current = Date.now();
+      const id = window.setTimeout(() => {
+        setActiveTab("home");
+      }, 60_000);
+      return () => window.clearTimeout(id);
+    }
+
+    if (collapsedAtRef.current !== null && Date.now() - collapsedAtRef.current >= 60_000) {
+      setActiveTab("home");
+    }
+    collapsedAtRef.current = null;
+  }, [expanded]);
 
   // Listen to global shortcut Ctrl+Alt+T from Tauri or browser keyboard
   useEffect(() => {
@@ -419,9 +450,9 @@ export function App() {
     });
   }, []);
 
-  const handleAddTodo = useCallback((text: string) => {
+  const handleAddTodo = useCallback((text: string, color: TodoColor, font: TodoFont) => {
     setTodos((prev) => [
-      { id: crypto.randomUUID(), text, done: false, createdAt: Date.now() },
+      { id: crypto.randomUUID(), text, done: false, createdAt: Date.now(), color, font },
       ...prev,
     ]);
   }, []);
@@ -429,6 +460,13 @@ export function App() {
   const handleToggleTodo = useCallback((id: string) => {
     setTodos((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
   }, []);
+
+  const handleUpdateTodoStyle = useCallback(
+    (id: string, patch: { color?: TodoColor; font?: TodoFont }) => {
+      setTodos((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    },
+    []
+  );
 
   const handleDeleteTodo = useCallback((id: string) => {
     setTodos((prev) => prev.filter((t) => t.id !== id));
@@ -654,6 +692,7 @@ export function App() {
               todos={todos}
               onAdd={handleAddTodo}
               onToggle={handleToggleTodo}
+              onUpdateStyle={handleUpdateTodoStyle}
               onDelete={handleDeleteTodo}
             />
           )}

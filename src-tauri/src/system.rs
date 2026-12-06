@@ -73,6 +73,14 @@ pub fn disable_dwm_edge_shadow(window: &WebviewWindow) {
                 &no_border as *const _ as *const _,
                 std::mem::size_of_val(&no_border) as u32,
             );
+
+            // Refresh Windows Explorer icon cache so upgraded desktop shortcut immediately shows the new icon
+            windows::Win32::UI::Shell::SHChangeNotify(
+                windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED,
+                windows::Win32::UI::Shell::SHCNF_IDLIST,
+                None,
+                None,
+            );
         }
     }
 }

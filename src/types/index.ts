@@ -100,11 +100,16 @@ export interface ShelfFileInfo {
   isDir: boolean;
 }
 
+export type TodoColor = "default" | "cyan" | "emerald" | "amber" | "violet" | "rose";
+export type TodoFont = "normal" | "bold" | "italic" | "mono";
+
 export interface TodoItem {
   id: string;
   text: string;
   done: boolean;
   createdAt: number;
+  color?: TodoColor;
+  font?: TodoFont;
 }
 
 export interface WeatherInfo {
