@@ -480,7 +480,7 @@ pub fn start_transcript_watcher(state: SharedAgentState) {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(1100));
             if let Some((latest_path, mod_ms, len)) = find_latest_transcript() {
-                let changed = seen_cb
+                let changed = last_seen_watch
                     .lock()
                     .map(|g| g.0 != latest_path || g.1 != mod_ms || g.2 != len)
                     .unwrap_or(true);
@@ -488,7 +488,7 @@ pub fn start_transcript_watcher(state: SharedAgentState) {
                     // Only react to active sessions updated within the last 12 seconds
                     if now_ms().saturating_sub(mod_ms) < 12_000 {
                         process_transcript_file(&state_watch, &last_seen_watch, &latest_path);
-                    } else if let Ok(mut g) = seen_cb.lock() {
+                    } else if let Ok(mut g) = last_seen_watch.lock() {
                         *g = (latest_path, mod_ms, len);
                     }
                 }
