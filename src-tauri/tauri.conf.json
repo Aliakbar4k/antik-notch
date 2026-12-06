@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Antik",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "identifier": "uz.antik.notch",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -15,8 +15,8 @@
       {
         "label": "main",
         "title": "Antik",
-        "width": 668,
-        "height": 278,
+        "width": 720,
+        "height": 310,
         "resizable": false,
         "fullscreen": false,
         "decorations": false,

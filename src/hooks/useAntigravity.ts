@@ -36,6 +36,9 @@ export function useAntigravity() {
   const [elapsedSecs, setElapsedSecs] = useState(0);
   const [hookStatus, setHookStatus] = useState<HookInstallStatus>({
     installed: false,
+    brainDetected: false,
+    sessionsCount: 0,
+    serverRunning: false,
     hooksPath: "~/.gemini/config/hooks.json",
     scriptPath: "~/.antik-notch/antigravity-hook.mjs",
     message: "Tekshirilmoqda...",
@@ -141,6 +144,11 @@ export function useAntigravity() {
     }
   }, [agent.status]);
 
+  const refreshHookStatus = useCallback(async () => {
+    const status = await checkAntigravityHooks();
+    setHookStatus(status);
+  }, []);
+
   const handleInstallHooks = useCallback(async () => {
     setInstallingHooks(true);
     try {
@@ -233,6 +241,7 @@ export function useAntigravity() {
     installingHooks,
     acknowledgeDone,
     handleInstallHooks,
+    refreshHookStatus,
     runDemoSimulation,
   };
 }

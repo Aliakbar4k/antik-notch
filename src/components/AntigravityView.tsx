@@ -1,4 +1,4 @@
-import { CheckCircle2, FolderGit2, Orbit, Play, Terminal } from "lucide-react";
+import { CheckCircle2, FolderGit2, Play, Terminal } from "lucide-react";
 import type { AgentSnapshot, HookInstallStatus } from "../types";
 import { formatElapsed, PHASE_LABELS_DETAIL, PIPELINE_STEPS } from "../lib/uzbek";
 
@@ -167,10 +167,20 @@ export function AntigravityView({
               </div>
             ) : (
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] text-white/80 min-w-0">
-                  <Orbit className="h-3.5 w-3.5 text-cyan-300 shrink-0" />
+                <div className="flex items-center gap-2 text-[11px] text-white/85 min-w-0">
+                  <span
+                    className={`h-2 w-2 rounded-full shrink-0 ${
+                      hookStatus.installed || hookStatus.brainDetected
+                        ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]"
+                        : "bg-amber-400"
+                    }`}
+                  />
                   <span className="truncate">
-                    {hookStatus.installed ? "Antigravity ulangan" : "Hooks hali ulanmagan"}
+                    {hookStatus.installed
+                      ? `Antigravity ulangan (${hookStatus.sessionsCount} sessiya)`
+                      : hookStatus.brainDetected
+                        ? `Brain kuzatuvi faol (${hookStatus.sessionsCount} sessiya)`
+                        : "Hooks hali ulanmagan"}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">

@@ -43,6 +43,9 @@ export interface AgentSnapshot {
 
 export interface HookInstallStatus {
   installed: boolean;
+  brainDetected: boolean;
+  sessionsCount: number;
+  serverRunning: boolean;
   hooksPath: string;
   scriptPath: string;
   message: string;

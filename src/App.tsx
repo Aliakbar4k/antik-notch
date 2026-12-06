@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Droplets, MoonStar, Play, X } from "lucide-react";
 import type { IslandTab, ShelfFileInfo, TodoItem } from "./types";
 import {
+  copyShelfFile,
   inspectShelfFiles,
   isTauri,
   listenEvent,
+  onTauriDragDrop,
   openShelfFile,
+  pickShelfFiles,
   revealShelfFile,
   setIslandHitRegion,
 } from "./lib/tauri";
@@ -28,7 +31,18 @@ import { ToolsView } from "./components/ToolsView";
 import { SettingsView } from "./components/SettingsView";
 
 const TODOS_KEY = "antik_todos_v1";
+const SHELF_KEY = "antik_shelf_v1";
 const HOVER_PREF_KEY = "antik_hover_open_v1";
+
+function loadShelfFiles(): ShelfFileInfo[] {
+  try {
+    const raw = localStorage.getItem(SHELF_KEY);
+    if (raw) return JSON.parse(raw) as ShelfFileInfo[];
+  } catch {
+    // Ignore
+  }
+  return [];
+}
 
 const TAB_ORDER: IslandTab[] = [
   "home",
@@ -85,6 +99,7 @@ export function App() {
     installingHooks,
     acknowledgeDone,
     handleInstallHooks,
+    refreshHookStatus,
     runDemoSimulation,
   } = useAntigravity();
 
@@ -95,9 +110,17 @@ export function App() {
   const prayer = usePrayerTimes();
   const battery = useBattery();
 
-  // File Shelf state
-  const [shelfFiles, setShelfFiles] = useState<ShelfFileInfo[]>([]);
+  // File Shelf state (persisted in localStorage)
+  const [shelfFiles, setShelfFiles] = useState<ShelfFileInfo[]>(loadShelfFiles);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SHELF_KEY, JSON.stringify(shelfFiles));
+    } catch {
+      // Ignore
+    }
+  }, [shelfFiles]);
 
   // To-Do state
   const [todos, setTodos] = useState<TodoItem[]>(loadTodos);
@@ -202,7 +225,7 @@ export function App() {
     } else {
       boundsTimerRef.current = window.setTimeout(() => {
         setIslandHitRegion(false, collapsedWidth, collapsedHeight);
-      }, 280);
+      }, 320);
     }
   }, [inTauri, expanded, expandedWidth, expandedHeight, collapsedWidth, collapsedHeight]);
 
@@ -266,46 +289,54 @@ export function App() {
     }
   }, [prayer.activeAlert]);
 
-  // Native Tauri drag-drop into File Shelf
+  // Native Tauri v2 drag-drop into File Shelf (getCurrentWebview().onDragDropEvent)
   useEffect(() => {
     if (!inTauri) return;
-    let unlistenDrop: (() => void) | null = null;
-    let unlistenEnter: (() => void) | null = null;
-    let unlistenLeave: (() => void) | null = null;
+    let unlisten: (() => void) | null = null;
 
-    listenEvent("tauri://drag-enter", () => {
-      setIsDraggingFile(true);
-      setExpanded(true);
-      setActiveTab("shelf");
-    }).then((fn) => (unlistenEnter = fn));
-
-    listenEvent("tauri://drag-leave", () => {
-      setIsDraggingFile(false);
-    }).then((fn) => (unlistenLeave = fn));
-
-    listenEvent<{ paths?: string[] }>("tauri://drag-drop", async (payload) => {
-      setIsDraggingFile(false);
-      const paths = payload?.paths ?? [];
-      if (paths.length === 0) return;
-      const infos = await inspectShelfFiles(paths);
-      setShelfFiles((prev) => {
-        const existing = new Set(prev.map((f) => f.path));
-        const merged = [...prev];
-        for (const item of infos) {
-          if (!existing.has(item.path)) merged.unshift(item);
-        }
-        return merged;
-      });
-      setExpanded(true);
-      setActiveTab("shelf");
-    }).then((fn) => (unlistenDrop = fn));
+    onTauriDragDrop({
+      onEnter: () => {
+        setIsDraggingFile(true);
+        setExpanded(true);
+        setActiveTab("shelf");
+      },
+      onLeave: () => {
+        setIsDraggingFile(false);
+      },
+      onDrop: async (paths) => {
+        setIsDraggingFile(false);
+        if (paths.length === 0) return;
+        const infos = await inspectShelfFiles(paths);
+        if (infos.length === 0) return;
+        setShelfFiles((prev) => {
+          const existing = new Set(prev.map((f) => f.path));
+          const merged = [...prev];
+          for (const item of infos) {
+            if (!existing.has(item.path)) merged.unshift(item);
+          }
+          return merged;
+        });
+        setExpanded(true);
+        setPinned(true);
+        setActiveTab("shelf");
+      },
+    }).then((fn) => {
+      unlisten = fn;
+    });
 
     return () => {
-      unlistenEnter?.();
-      unlistenLeave?.();
-      unlistenDrop?.();
+      unlisten?.();
     };
   }, [inTauri]);
+
+  const handlePickNativeFiles = useCallback(async () => {
+    const picked = await pickShelfFiles();
+    if (picked.length === 0) return;
+    setShelfFiles((prev) => {
+      const existing = new Set(prev.map((f) => f.path));
+      return [...picked.filter((x) => !existing.has(x.path)), ...prev];
+    });
+  }, []);
 
   const handleSelectTab = useCallback(
     (tab: IslandTab) => {
@@ -315,11 +346,14 @@ export function App() {
         setTabDir(nextIdx > curIdx ? "next" : "prev");
       }
       setActiveTab(tab);
+      if (tab === "antigravity" || tab === "settings") {
+        refreshHookStatus();
+      }
       if (tab === "antigravity" && agent.status === "done_unread") {
         acknowledgeDone();
       }
     },
-    [activeTab, agent.status, acknowledgeDone]
+    [activeTab, agent.status, acknowledgeDone, refreshHookStatus]
   );
 
   // Switch tabs smoothly using mouse wheel when expanded (without hijacking scrollable sub-lists)
@@ -425,12 +459,13 @@ export function App() {
           expanded ? "antik-morph-open" : "antik-morph-close"
         } ${islandBorderAccent}`}
       >
-        {/* Collapsed Notch Layer */}
+        {/* Collapsed Notch Layer — pinned dead-center so edges morph symmetrically */}
         <div
-          className={`absolute inset-x-0 top-0 antik-pill-fade ${
+          style={{ width: `${collapsedWidth}px` }}
+          className={`absolute top-0 left-1/2 -translate-x-1/2 will-change-[opacity,transform] ${
             expanded
-              ? "opacity-0 scale-95 pointer-events-none"
-              : "opacity-100 scale-100 pointer-events-auto"
+              ? "antik-pill-exit opacity-0 scale-95 pointer-events-none"
+              : "antik-pill-enter opacity-100 scale-100 pointer-events-auto"
           }`}
         >
           <NotchCollapsed
@@ -449,13 +484,13 @@ export function App() {
           />
         </div>
 
-        {/* Expanded Island Layer — pure GPU opacity + transform (no blur filter!) */}
+        {/* Expanded Island Layer — pinned dead-center (left-1/2 -translate-x-1/2) to prevent left-edge clip bug! */}
         <div
           style={{ width: `${expandedWidth}px` }}
-          className={`mx-auto will-change-[opacity,transform] ${
+          className={`absolute top-0 left-1/2 -translate-x-1/2 will-change-[opacity,transform] ${
             expanded
               ? "antik-content-enter opacity-100 translate-y-0 scale-100 pointer-events-auto"
-              : "antik-content-exit opacity-0 -translate-y-1.5 scale-[0.96] pointer-events-none"
+              : "antik-content-exit opacity-0 -translate-y-1 scale-[0.97] pointer-events-none"
           }`}
         >
           <TopStatusBar
@@ -606,6 +641,8 @@ export function App() {
               isDragging={isDraggingFile}
               onOpenFile={openShelfFile}
               onRevealFile={revealShelfFile}
+              onCopyFile={copyShelfFile}
+              onPickNativeFiles={handlePickNativeFiles}
               onRemoveFile={(p) => setShelfFiles((prev) => prev.filter((f) => f.path !== p))}
               onClearAll={() => setShelfFiles([])}
               onAddBrowserFiles={handleAddBrowserFiles}
@@ -630,6 +667,7 @@ export function App() {
               remindMinutesBefore={prayer.remindMinutesBefore}
               hoverToOpen={hoverToOpen}
               onInstallHooks={handleInstallHooks}
+              onRefreshHooks={refreshHookStatus}
               onRunDemo={() => {
                 setActiveTab("home");
                 runDemoSimulation();

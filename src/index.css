@@ -16,39 +16,45 @@
   }
 }
 
-/* Ultra-smooth GPU-friendly Nusa / Dynamic Island liquid spring morphing (zero blur / zero outer shadow) */
+/* Silky Apple/Nusa fluid morphing — zero overshoot edge clipping, zero corner flicker */
 .antik-morph-open {
   transition:
-    width 360ms cubic-bezier(0.22, 1.09, 0.36, 1),
-    height 360ms cubic-bezier(0.22, 1.09, 0.36, 1),
-    border-radius 340ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 260ms ease;
+    width 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    height 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-radius 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 240ms ease;
 }
 
 .antik-morph-close {
   transition:
-    width 270ms cubic-bezier(0.4, 0, 0.2, 1),
-    height 270ms cubic-bezier(0.4, 0, 0.2, 1),
-    border-radius 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    width 280ms cubic-bezier(0.32, 0.72, 0, 1) 35ms,
+    height 280ms cubic-bezier(0.32, 0.72, 0, 1) 35ms,
+    border-radius 260ms cubic-bezier(0.32, 0.72, 0, 1) 35ms,
     border-color 220ms ease;
 }
 
 .antik-content-enter {
   transition:
-    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1) 70ms,
-    transform 300ms cubic-bezier(0.22, 1.06, 0.36, 1) 45ms;
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1) 85ms,
+    transform 300ms cubic-bezier(0.16, 1, 0.3, 1) 60ms;
 }
 
 .antik-content-exit {
   transition:
-    opacity 120ms ease,
-    transform 150ms ease;
+    opacity 90ms ease-out,
+    transform 110ms ease-out;
 }
 
-.antik-pill-fade {
+.antik-pill-enter {
   transition:
-    opacity 160ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 180ms ease 110ms,
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1) 110ms;
+}
+
+.antik-pill-exit {
+  transition:
+    opacity 100ms ease-out,
+    transform 120ms ease-out;
 }
 
 /* Tactile directional slide when scrolling or switching tabs */
@@ -82,15 +88,16 @@
   animation: tab-slide-prev 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Pure crisp obsidian surface with subtle micro-dot texture (opaque & razor clean — no dark edge halos) */
+/* Pure crisp obsidian surface with subtle micro-dot texture (opaque & razor clean — no dark edge halos or corner clips) */
 .antik-surface {
   background-color: #06080d;
   background-image:
     radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
     linear-gradient(180deg, #0b101b 0%, #05070c 100%);
   background-size: 16px 16px, 100% 100%;
-  contain: layout paint style;
-  transform: translateZ(0);
+  isolation: isolate;
+  backface-visibility: hidden;
+  transform: translate3d(0, 0, 0);
 }
 
 /* Antik Original Palette: Samarkand Teal, Orbital Violet-Cyan, Obsidian Gold */

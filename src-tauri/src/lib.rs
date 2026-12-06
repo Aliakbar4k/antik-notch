@@ -8,7 +8,10 @@ use antigravity::{
     AgentSnapshot, HookInstallStatus, SharedAgentState,
 };
 use media::{control_media, query_media_state, MediaState};
-use shelf::{inspect_files, open_in_default_app, reveal_file_in_explorer, ShelfFileInfo};
+use shelf::{
+    copy_file_to_clipboard, inspect_files, open_in_default_app, pick_files_dialog,
+    reveal_file_in_explorer, ShelfFileInfo,
+};
 use std::sync::{Arc, Mutex};
 use system::{
     disable_dwm_edge_shadow, read_battery_info, start_cursor_hit_loop, BatteryInfo, IslandHitState,
@@ -20,8 +23,8 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-const OVERLAY_WIDTH: f64 = 668.0;
-const OVERLAY_HEIGHT: f64 = 278.0;
+const OVERLAY_WIDTH: f64 = 720.0;
+const OVERLAY_HEIGHT: f64 = 310.0;
 
 fn anchor_fixed_overlay(window: &WebviewWindow) {
     let _ = window.set_size(LogicalSize::new(OVERLAY_WIDTH, OVERLAY_HEIGHT));
@@ -104,6 +107,18 @@ fn open_shelf_file(path: String) -> Result<(), String> {
 #[tauri::command]
 fn reveal_shelf_file(path: String) -> Result<(), String> {
     reveal_file_in_explorer(&path)
+}
+
+#[tauri::command]
+fn copy_shelf_file(path: String) -> Result<(), String> {
+    copy_file_to_clipboard(&path)
+}
+
+#[tauri::command]
+async fn pick_shelf_files() -> Vec<ShelfFileInfo> {
+    tokio::task::spawn_blocking(pick_files_dialog)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -190,6 +205,8 @@ pub fn run() {
             inspect_shelf_files,
             open_shelf_file,
             reveal_shelf_file,
+            copy_shelf_file,
+            pick_shelf_files,
             get_battery_info,
         ])
         .run(tauri::generate_context!())

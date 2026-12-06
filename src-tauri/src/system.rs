@@ -44,12 +44,14 @@ impl Default for IslandHitState {
     }
 }
 
+/// Removes Windows 11 1px border & rounded-corner shadow WITHOUT disabling DWM
+/// (IMPORTANT: Never set DWMNCRP_DISABLED — that forces legacy Windows Classic title bar!).
 #[cfg(target_os = "windows")]
 pub fn disable_dwm_edge_shadow(window: &WebviewWindow) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_DONOTROUND,
     };
 
     if let Ok(raw_hwnd) = window.hwnd() {
@@ -63,15 +65,7 @@ pub fn disable_dwm_edge_shadow(window: &WebviewWindow) {
                 std::mem::size_of_val(&corner_pref) as u32,
             );
 
-            let ncrp = DWMNCRP_DISABLED;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                &ncrp as *const _ as *const _,
-                std::mem::size_of_val(&ncrp) as u32,
-            );
-
-            // 0xFFFFFFFE = DWMWA_COLOR_NONE (removes Windows 11 1px ghost border)
+            // 0xFFFFFFFE = DWMWA_COLOR_NONE (hides Windows 11 subtle 1px border cleanly)
             let no_border: u32 = 0xFFFFFFFE;
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -110,13 +104,14 @@ pub fn read_battery_info() -> BatteryInfo {
     BatteryInfo::default()
 }
 
-/// Native Windows cursor tracker that:
-/// 1. Toggles click-through (`set_ignore_cursor_events`) instantaneously without EVER resizing the OS window
-///    -> eliminates WebView2 resize stutter completely!
-/// 2. Emits lightweight `cursor-pos` events for AntikEyes only when cursor moves noticeably.
+/// Native Windows cursor tracker:
+/// - Toggles click-through (`set_ignore_cursor_events`) instantaneously without resizing the OS window
+/// - Also widens top capture zone while left mouse button is held (so Drag & Drop files onto the notch ALWAYS works!)
+/// - Emits throttled `cursor-pos` for AntikEyes
 #[cfg(target_os = "windows")]
 pub fn start_cursor_hit_loop(window: WebviewWindow, hit_state: Arc<Mutex<IslandHitState>>) {
     use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
     };
@@ -130,7 +125,7 @@ pub fn start_cursor_hit_loop(window: WebviewWindow, hit_state: Arc<Mutex<IslandH
         let mut tick_count: u32 = 0;
 
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(28));
+            std::thread::sleep(std::time::Duration::from_millis(24));
             tick_count = tick_count.wrapping_add(1);
 
             let mut pt = POINT::default();
@@ -138,6 +133,8 @@ pub fn start_cursor_hit_loop(window: WebviewWindow, hit_state: Arc<Mutex<IslandH
             if !ok {
                 continue;
             }
+
+            let lbutton_down = unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 };
 
             let scale = window
                 .primary_monitor()
@@ -149,17 +146,21 @@ pub fn start_cursor_hit_loop(window: WebviewWindow, hit_state: Arc<Mutex<IslandH
             let sw_phys = unsafe { GetSystemMetrics(SM_CXSCREEN).max(1) as f64 };
             let sh_phys = unsafe { GetSystemMetrics(SM_CYSCREEN).max(1) as f64 };
 
-            let (active_w, active_h) = hit_state
+            let (expanded, active_w, active_h) = hit_state
                 .lock()
-                .map(|s| (s.width * scale, s.height * scale))
-                .unwrap_or((236.0 * scale, 40.0 * scale));
+                .map(|s| (s.expanded, s.width * scale, s.height * scale))
+                .unwrap_or((false, 236.0 * scale, 40.0 * scale));
 
-            let half_w = active_w / 2.0 + 6.0 * scale;
+            // If dragging with left mouse button near top edge, enlarge drop zone slightly so OLE drop lands cleanly
+            let drop_boost_w = if !expanded && lbutton_down { 80.0 * scale } else { 0.0 };
+            let drop_boost_h = if !expanded && lbutton_down { 32.0 * scale } else { 0.0 };
+
+            let half_w = (active_w + drop_boost_w) / 2.0 + 6.0 * scale;
             let center_x = sw_phys / 2.0;
             let inside = (pt.x as f64) >= (center_x - half_w)
                 && (pt.x as f64) <= (center_x + half_w)
                 && (pt.y as f64) >= 0.0
-                && (pt.y as f64) <= (active_h + 6.0 * scale);
+                && (pt.y as f64) <= (active_h + drop_boost_h + 6.0 * scale);
 
             let should_ignore = !inside;
             if should_ignore != ignoring {
@@ -168,7 +169,6 @@ pub fn start_cursor_hit_loop(window: WebviewWindow, hit_state: Arc<Mutex<IslandH
                 let _ = window.emit("notch-pointer", inside);
             }
 
-            // Emit throttled cursor vector for AntikEyes (~10Hz max, only if moved)
             if tick_count % 4 == 0 {
                 let nx = (((pt.x as f64 / sw_phys) * 2.0 - 1.0) as f32).clamp(-1.0, 1.0);
                 let ny = ((pt.y as f64 / sh_phys) as f32).clamp(0.0, 1.0);

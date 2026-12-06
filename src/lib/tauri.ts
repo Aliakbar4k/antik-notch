@@ -61,9 +61,12 @@ export async function checkAntigravityHooks(): Promise<HookInstallStatus> {
   return (
     res ?? {
       installed: false,
+      brainDetected: false,
+      sessionsCount: 0,
+      serverRunning: false,
       hooksPath: "~/.gemini/config/hooks.json",
       scriptPath: "~/.antik-notch/antigravity-hook.mjs",
-      message: "Brauzer ko‘rish rejimi (Tauri oynasida to‘liq ulanadi)",
+      message: "Brauzer ko‘rish rejimi (Tauri ilovasida to‘liq ulanadi)",
     }
   );
 }
@@ -73,6 +76,9 @@ export async function installAntigravityHooks(): Promise<HookInstallStatus> {
   return (
     res ?? {
       installed: true,
+      brainDetected: true,
+      sessionsCount: 1,
+      serverRunning: true,
       hooksPath: "~/.gemini/config/hooks.json",
       scriptPath: "~/.antik-notch/antigravity-hook.mjs",
       message: "Demo rejimida ulandi (Tauri ilovasida hooks.json ga yoziladi)",
@@ -100,6 +106,48 @@ export async function openShelfFile(path: string): Promise<void> {
 
 export async function revealShelfFile(path: string): Promise<void> {
   await invokeSafe("reveal_shelf_file", { path });
+}
+
+export async function copyShelfFile(path: string): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("copy_shelf_file", { path });
+    return true;
+  } catch (err) {
+    console.warn("[Antik IPC] copy_shelf_file:", err);
+    return false;
+  }
+}
+
+export async function pickShelfFiles(): Promise<ShelfFileInfo[]> {
+  const res = await invokeSafe<ShelfFileInfo[]>("pick_shelf_files");
+  return res ?? [];
+}
+
+export async function onTauriDragDrop(callbacks: {
+  onEnter: () => void;
+  onLeave: () => void;
+  onDrop: (paths: string[]) => void;
+}): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  try {
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
+      const payload = event.payload;
+      if (payload.type === "enter" || payload.type === "over") {
+        callbacks.onEnter();
+      } else if (payload.type === "leave") {
+        callbacks.onLeave();
+      } else if (payload.type === "drop") {
+        callbacks.onDrop(payload.paths ?? []);
+      }
+    });
+    return unlisten;
+  } catch (err) {
+    console.warn("[Antik] onDragDropEvent fallback:", err);
+    return () => {};
+  }
 }
 
 export async function getBatteryInfo(): Promise<BatteryInfo | null> {

@@ -1,4 +1,4 @@
-import { CheckCircle2, MousePointerClick, Orbit, Play, Plug } from "lucide-react";
+import { CheckCircle2, MousePointerClick, Orbit, Play, Plug, RefreshCw } from "lucide-react";
 import type { HookInstallStatus } from "../types";
 
 interface SettingsViewProps {
@@ -7,6 +7,7 @@ interface SettingsViewProps {
   remindMinutesBefore: number;
   hoverToOpen: boolean;
   onInstallHooks: () => void;
+  onRefreshHooks: () => void;
   onRunDemo: () => void;
   onChangeRemindMins: (mins: number) => void;
   onToggleHoverToOpen: () => void;
@@ -18,32 +19,68 @@ export function SettingsView({
   remindMinutesBefore,
   hoverToOpen,
   onInstallHooks,
+  onRefreshHooks,
   onRunDemo,
   onChangeRemindMins,
   onToggleHoverToOpen,
 }: SettingsViewProps) {
+  const connected = hookStatus.installed || hookStatus.brainDetected;
+
   return (
     <div className="px-3.5 py-2 h-[150px]">
-      <div className="grid h-full grid-cols-[1.28fr_1fr] gap-2.5">
-        {/* Left: Antigravity 1-click Hook Setup */}
+      <div className="grid h-full grid-cols-[1.32fr_1fr] gap-2.5">
+        {/* Left: Antigravity Live Connection Status & 1-click Hook Setup */}
         <div className="flex flex-col justify-between rounded-2xl border border-cyan-400/20 antik-card-idle p-3">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-white">
-                <Orbit className="h-3.5 w-3.5 text-cyan-300" />
-                <span>Antigravity integratsiyasi</span>
+                <Orbit className="h-3.5 w-3.5 text-cyan-300 shrink-0" />
+                <span>Antigravity ulanishi</span>
+                {connected && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
               </div>
-              <p className="mt-0.5 text-[10px] text-white/55 leading-snug">
+              <p className="mt-0.5 text-[10px] text-white/65 leading-snug truncate">
                 {hookStatus.message}
               </p>
             </div>
-            {hookStatus.installed && (
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-            )}
+            <button
+              type="button"
+              onClick={onRefreshHooks}
+              title="Ulanishni qayta tekshirish"
+              className="rounded-md p-1 text-white/45 hover:bg-white/10 hover:text-white transition cursor-pointer shrink-0"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
           </div>
 
-          <div className="truncate rounded-lg bg-black/50 border border-white/[0.06] px-2 py-1 font-mono text-[9.5px] text-white/50">
-            {hookStatus.hooksPath}
+          {/* Live diagnostic chips: Hooks + Brain Watcher + Local Bridge */}
+          <div className="flex items-center gap-1.5 text-[9.5px]">
+            <span
+              className={`rounded-md border px-1.5 py-0.5 font-medium ${
+                hookStatus.installed
+                  ? "bg-emerald-500/18 border-emerald-400/35 text-emerald-200"
+                  : "bg-white/[0.05] border-white/10 text-white/45"
+              }`}
+            >
+              Hook: {hookStatus.installed ? "Faol" : "Yo‘q"}
+            </span>
+            <span
+              className={`rounded-md border px-1.5 py-0.5 font-medium ${
+                hookStatus.brainDetected
+                  ? "bg-cyan-500/18 border-cyan-400/35 text-cyan-200"
+                  : "bg-white/[0.05] border-white/10 text-white/45"
+              }`}
+            >
+              Brain: {hookStatus.brainDetected ? `${hookStatus.sessionsCount} ta` : "Yo‘q"}
+            </span>
+            <span
+              className={`rounded-md border px-1.5 py-0.5 font-medium ${
+                hookStatus.serverRunning
+                  ? "bg-teal-500/18 border-teal-400/35 text-teal-200"
+                  : "bg-white/[0.05] border-white/10 text-white/45"
+              }`}
+            >
+              Port: {hookStatus.serverRunning ? "OK" : "..."}
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -74,7 +111,6 @@ export function SettingsView({
 
         {/* Right: Hover-to-open toggle + Prayer reminder timing */}
         <div className="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#0b0e16] p-3">
-          {/* Auto-open on hover toggle */}
           <button
             type="button"
             onClick={onToggleHoverToOpen}
@@ -104,7 +140,6 @@ export function SettingsView({
             </span>
           </button>
 
-          {/* Prayer reminder lead time */}
           <div>
             <div className="flex items-center justify-between text-[10.5px] font-semibold text-white/80">
               <span>Namoz eslatmasi</span>

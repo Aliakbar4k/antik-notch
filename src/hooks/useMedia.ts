@@ -40,6 +40,7 @@ export function useMedia() {
   const [lyrics, setLyrics] = useState<LyricLine[]>(() => (isTauri() ? [] : DEMO_LYRICS));
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const lastTrackKeyRef = useRef("");
+  const lastRawPosRef = useRef<number>(-1);
 
   // Poll Windows SMTC when running inside Tauri
   useEffect(() => {
@@ -48,28 +49,61 @@ export function useMedia() {
 
     const poll = async () => {
       const next = await getMediaState();
-      if (active && next) setMedia(next);
+      if (!active || !next) return;
+
+      setMedia((prev) => {
+        const sameTrack =
+          prev.title === next.title &&
+          prev.artist === next.artist &&
+          prev.durationSecs === next.durationSecs;
+
+        // If SMTC returned an unchanged raw position while playing, preserve our smooth 1s local tick
+        // unless SMTC jumped (user seeked) or track changed
+        let resolvedPos = next.positionSecs;
+        if (
+          sameTrack &&
+          next.isPlaying &&
+          next.positionSecs === lastRawPosRef.current &&
+          prev.positionSecs > next.positionSecs
+        ) {
+          resolvedPos =
+            next.durationSecs > 0
+              ? Math.min(next.durationSecs, prev.positionSecs)
+              : prev.positionSecs;
+        }
+        lastRawPosRef.current = next.positionSecs;
+
+        return {
+          ...next,
+          positionSecs: resolvedPos,
+        };
+      });
     };
 
     poll();
-    const id = window.setInterval(poll, 1300);
+    const id = window.setInterval(poll, 1400);
     return () => {
       active = false;
       window.clearInterval(id);
     };
   }, []);
 
-  // Tick demo progress in browser preview mode
+  // Smooth 1-second playback clock tick for both Tauri (between SMTC updates) and Browser preview
   useEffect(() => {
-    if (isTauri() || !media.isPlaying) return;
+    if (!media.isPlaying || !media.hasSession) return;
     const id = window.setInterval(() => {
-      setMedia((prev) => ({
-        ...prev,
-        positionSecs: prev.durationSecs > 0 ? (prev.positionSecs + 1) % prev.durationSecs : prev.positionSecs + 1,
-      }));
+      setMedia((prev) => {
+        if (!prev.isPlaying) return prev;
+        const nextPos = prev.positionSecs + 1;
+        return {
+          ...prev,
+          positionSecs:
+            prev.durationSecs > 0 ? Math.min(prev.durationSecs, nextPos) : nextPos,
+        };
+      });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [media.isPlaying]);
+  }, [media.isPlaying, media.hasSession]);
 
   // Fetch synced lyrics whenever track changes
   useEffect(() => {
@@ -115,7 +149,10 @@ export function useMedia() {
     if (isTauri()) {
       await mediaControl("toggle");
       const next = await getMediaState();
-      if (next) setMedia(next);
+      if (next) {
+        lastRawPosRef.current = next.positionSecs;
+        setMedia(next);
+      }
     } else {
       setMedia((prev) => ({ ...prev, isPlaying: !prev.isPlaying }));
     }
@@ -124,6 +161,7 @@ export function useMedia() {
   const nextTrack = useCallback(async () => {
     if (isTauri()) {
       await mediaControl("next");
+      lastRawPosRef.current = -1;
     } else {
       setMedia((prev) => ({ ...prev, positionSecs: 0 }));
     }
@@ -132,6 +170,7 @@ export function useMedia() {
   const prevTrack = useCallback(async () => {
     if (isTauri()) {
       await mediaControl("prev");
+      lastRawPosRef.current = -1;
     } else {
       setMedia((prev) => ({ ...prev, positionSecs: 0 }));
     }
