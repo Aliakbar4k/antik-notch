@@ -1,0 +1,667 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Droplets, MoonStar, Play, X } from "lucide-react";
+import type { IslandTab, ShelfFileInfo, TodoItem } from "./types";
+import {
+  inspectShelfFiles,
+  isTauri,
+  listenEvent,
+  openShelfFile,
+  revealShelfFile,
+  setIslandBounds,
+} from "./lib/tauri";
+import { useAntigravity } from "./hooks/useAntigravity";
+import { useMedia } from "./hooks/useMedia";
+import { useFocusTimer } from "./hooks/useFocusTimer";
+import { usePrayerTimes } from "./hooks/usePrayerTimes";
+import { useSystemVitals } from "./hooks/useSystemVitals";
+import { NotchCollapsed } from "./components/NotchCollapsed";
+import { TopStatusBar } from "./components/TopStatusBar";
+import { BottomDock } from "./components/BottomDock";
+import { HomeView } from "./components/HomeView";
+import { AntigravityView } from "./components/AntigravityView";
+import { MusicView } from "./components/MusicView";
+import { FocusView } from "./components/FocusView";
+import { PrayerView } from "./components/PrayerView";
+import { ShelfView } from "./components/ShelfView";
+import { TodoView } from "./components/TodoView";
+import { ToolsView } from "./components/ToolsView";
+import { SettingsView } from "./components/SettingsView";
+
+const TODOS_KEY = "antik_todos_v1";
+const HOVER_PREF_KEY = "antik_hover_open_v1";
+
+const TAB_ORDER: IslandTab[] = [
+  "home",
+  "antigravity",
+  "prayer",
+  "music",
+  "focus",
+  "shelf",
+  "todo",
+  "tools",
+  "settings",
+];
+
+function loadTodos(): TodoItem[] {
+  try {
+    const raw = localStorage.getItem(TODOS_KEY);
+    if (raw) return JSON.parse(raw) as TodoItem[];
+  } catch {
+    // Ignore
+  }
+  return [
+    { id: "1", text: "Antigravity hook'larini ulash", done: false, createdAt: Date.now() },
+    { id: "2", text: "GitHub repozitoriyasiga yuklash", done: false, createdAt: Date.now() },
+  ];
+}
+
+function loadHoverPref(): boolean {
+  try {
+    const raw = localStorage.getItem(HOVER_PREF_KEY);
+    if (raw !== null) return raw === "true";
+  } catch {
+    // Ignore
+  }
+  return true;
+}
+
+export function App() {
+  const inTauri = isTauri();
+  const [expanded, setExpanded] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [hoverToOpen, setHoverToOpen] = useState<boolean>(loadHoverPref);
+  const [activeTab, setActiveTab] = useState<IslandTab>("home");
+  const [tabDir, setTabDir] = useState<"next" | "prev">("next");
+
+  const openTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const boundsTimerRef = useRef<number | null>(null);
+  const lastWheelAtRef = useRef(0);
+
+  const {
+    agent,
+    elapsedSecs,
+    hookStatus,
+    installingHooks,
+    acknowledgeDone,
+    handleInstallHooks,
+    runDemoSimulation,
+  } = useAntigravity();
+
+  const { media, lyrics, lyricsLoading, activeLyricIndex, togglePlay, nextTrack, prevTrack } =
+    useMedia();
+
+  const focus = useFocusTimer();
+  const prayer = usePrayerTimes();
+  const vitals = useSystemVitals();
+
+  // File Shelf state
+  const [shelfFiles, setShelfFiles] = useState<ShelfFileInfo[]>([]);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+
+  // To-Do state
+  const [todos, setTodos] = useState<TodoItem[]>(loadTodos);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TODOS_KEY, JSON.stringify(todos));
+    } catch {
+      // Ignore
+    }
+  }, [todos]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HOVER_PREF_KEY, String(hoverToOpen));
+    } catch {
+      // Ignore
+    }
+  }, [hoverToOpen]);
+
+  const clearHoverTimers = useCallback(() => {
+    if (openTimerRef.current) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearHoverTimers();
+      if (boundsTimerRef.current) window.clearTimeout(boundsTimerRef.current);
+    };
+  }, [clearHoverTimers]);
+
+  // Unified mouse enter/leave on the single morphing island shell
+  const handleShellMouseEnter = useCallback(() => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (!expanded && hoverToOpen) {
+      if (openTimerRef.current) window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = window.setTimeout(() => {
+        setExpanded(true);
+      }, 95);
+    }
+  }, [expanded, hoverToOpen]);
+
+  const handleShellMouseLeave = useCallback(() => {
+    if (openTimerRef.current) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    if (!expanded || !hoverToOpen || pinned) return;
+    const activeEl = document.activeElement?.tagName;
+    if (activeEl === "INPUT" || activeEl === "TEXTAREA" || activeEl === "SELECT") {
+      return;
+    }
+    if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = window.setTimeout(() => {
+      setExpanded(false);
+    }, 360);
+  }, [expanded, hoverToOpen, pinned]);
+
+  const handleCollapseNow = useCallback(() => {
+    clearHoverTimers();
+    setPinned(false);
+    setExpanded(false);
+  }, [clearHoverTimers]);
+
+  const hasBanner = Boolean(prayer.activeAlert || focus.waterToast);
+
+  // Sync Tauri transparent window bounds with animation timing so morph never clips
+  useEffect(() => {
+    if (!inTauri) return;
+    if (boundsTimerRef.current) {
+      window.clearTimeout(boundsTimerRef.current);
+      boundsTimerRef.current = null;
+    }
+    if (expanded) {
+      // Expand OS window immediately before CSS spring bloom
+      setIslandBounds(680, hasBanner ? 296 : 254);
+    } else {
+      // Wait for liquid tuck-in animation to complete before shrinking OS window
+      boundsTimerRef.current = window.setTimeout(() => {
+        setIslandBounds(294, 50);
+      }, 370);
+    }
+  }, [inTauri, expanded, hasBanner]);
+
+  // Listen to global shortcut Ctrl+Alt+T from Tauri or browser keyboard
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    if (inTauri) {
+      listenEvent("toggle-island", () => {
+        setExpanded((prev) => {
+          const next = !prev;
+          setPinned(next);
+          return next;
+        });
+      }).then((fn) => {
+        unlisten = fn;
+      });
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        setExpanded((prev) => {
+          const next = !prev;
+          setPinned(next);
+          return next;
+        });
+      } else if (e.key === "Escape" && expanded) {
+        handleCollapseNow();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      unlisten?.();
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [inTauri, expanded, handleCollapseNow]);
+
+  // Auto-expand when prayer alert arrives
+  useEffect(() => {
+    if (prayer.activeAlert) {
+      setExpanded(true);
+    }
+  }, [prayer.activeAlert]);
+
+  // Native Tauri drag-drop into File Shelf
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlistenDrop: (() => void) | null = null;
+    let unlistenEnter: (() => void) | null = null;
+    let unlistenLeave: (() => void) | null = null;
+
+    listenEvent("tauri://drag-enter", () => {
+      setIsDraggingFile(true);
+      setExpanded(true);
+      setActiveTab("shelf");
+    }).then((fn) => (unlistenEnter = fn));
+
+    listenEvent("tauri://drag-leave", () => {
+      setIsDraggingFile(false);
+    }).then((fn) => (unlistenLeave = fn));
+
+    listenEvent<{ paths?: string[] }>("tauri://drag-drop", async (payload) => {
+      setIsDraggingFile(false);
+      const paths = payload?.paths ?? [];
+      if (paths.length === 0) return;
+      const infos = await inspectShelfFiles(paths);
+      setShelfFiles((prev) => {
+        const existing = new Set(prev.map((f) => f.path));
+        const merged = [...prev];
+        for (const item of infos) {
+          if (!existing.has(item.path)) merged.unshift(item);
+        }
+        return merged;
+      });
+      setExpanded(true);
+      setActiveTab("shelf");
+    }).then((fn) => (unlistenDrop = fn));
+
+    return () => {
+      unlistenEnter?.();
+      unlistenLeave?.();
+      unlistenDrop?.();
+    };
+  }, [inTauri]);
+
+  const handleSelectTab = useCallback(
+    (tab: IslandTab) => {
+      const curIdx = TAB_ORDER.indexOf(activeTab);
+      const nextIdx = TAB_ORDER.indexOf(tab);
+      if (nextIdx !== -1 && curIdx !== -1 && nextIdx !== curIdx) {
+        setTabDir(nextIdx > curIdx ? "next" : "prev");
+      }
+      setActiveTab(tab);
+      if (tab === "antigravity" && agent.status === "done_unread") {
+        acknowledgeDone();
+      }
+    },
+    [activeTab, agent.status, acknowledgeDone]
+  );
+
+  // Switch tabs smoothly using mouse wheel when expanded (without hijacking scrollable sub-lists)
+  const handleShellWheel = useCallback(
+    (e: React.WheelEvent<HTMLDivElement>) => {
+      if (!expanded) return;
+
+      const primaryDelta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (Math.abs(primaryDelta) < 10) return;
+
+      // Let inner scrollable containers (To-Do list, File Shelf, Translator output) scroll first
+      let node = e.target as HTMLElement | null;
+      while (node && node !== e.currentTarget) {
+        const style = window.getComputedStyle(node);
+        const canScrollY =
+          (style.overflowY === "auto" || style.overflowY === "scroll") &&
+          node.scrollHeight > node.clientHeight + 2;
+        if (canScrollY) {
+          const atTop = node.scrollTop <= 0 && primaryDelta < 0;
+          const atBottom =
+            node.scrollTop + node.clientHeight >= node.scrollHeight - 2 && primaryDelta > 0;
+          if (!atTop && !atBottom) return;
+        }
+        node = node.parentElement;
+      }
+
+      const now = Date.now();
+      if (now - lastWheelAtRef.current < 190) return;
+      lastWheelAtRef.current = now;
+
+      const step = primaryDelta > 0 ? 1 : -1;
+      const curIdx = TAB_ORDER.indexOf(activeTab);
+      const nextIdx = (curIdx + step + TAB_ORDER.length) % TAB_ORDER.length;
+      const nextTab = TAB_ORDER[nextIdx];
+
+      setTabDir(step > 0 ? "next" : "prev");
+      setActiveTab(nextTab);
+      if (nextTab === "antigravity" && agent.status === "done_unread") {
+        acknowledgeDone();
+      }
+    },
+    [expanded, activeTab, agent.status, acknowledgeDone]
+  );
+
+  const handleOpenAntigravity = useCallback(() => {
+    setActiveTab("antigravity");
+    if (agent.status === "done_unread") {
+      acknowledgeDone();
+    }
+  }, [agent.status, acknowledgeDone]);
+
+  const handleAddBrowserFiles = useCallback((fileList: FileList) => {
+    const items: ShelfFileInfo[] = Array.from(fileList).map((f) => ({
+      path: `${f.name}-${f.size}-${f.lastModified}`,
+      name: f.name,
+      extension: f.name.split(".").pop()?.toLowerCase() ?? "",
+      sizeBytes: f.size,
+      isDir: false,
+    }));
+    setShelfFiles((prev) => {
+      const existing = new Set(prev.map((x) => x.path));
+      return [...items.filter((x) => !existing.has(x.path)), ...prev];
+    });
+  }, []);
+
+  const handleAddTodo = useCallback((text: string) => {
+    setTodos((prev) => [
+      { id: crypto.randomUUID(), text, done: false, createdAt: Date.now() },
+      ...prev,
+    ]);
+  }, []);
+
+  const handleToggleTodo = useCallback((id: string) => {
+    setTodos((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+  }, []);
+
+  const handleDeleteTodo = useCallback((id: string) => {
+    setTodos((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Compute exact dynamic target geometry for true Nusa liquid morphing
+  const hasLiveCollapsedActivity =
+    agent.status !== "idle" ||
+    Boolean(prayer.activeAlert) ||
+    focus.isRunning ||
+    media.isPlaying;
+
+  const collapsedWidth = prayer.activeAlert
+    ? 272
+    : hasLiveCollapsedActivity
+      ? 260
+      : 228;
+  const expandedWidth = 652;
+  const expandedHeight = hasBanner ? 260 : 222;
+  const collapsedHeight = 36;
+
+  const islandBorderAccent = expanded
+    ? agent.status === "working"
+      ? "border-cyan-400/25 shadow-[0_24px_64px_rgba(6,182,212,0.18),0_20px_54px_rgba(0,0,0,0.88)]"
+      : agent.status === "done_unread"
+        ? "border-teal-300/30 shadow-[0_24px_64px_rgba(45,212,191,0.2),0_20px_54px_rgba(0,0,0,0.88)]"
+        : "border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.9)]"
+    : "border-white/[0.09] shadow-[0_10px_28px_rgba(0,0,0,0.82)]";
+
+  const islandContent = (
+    <div className="flex w-full flex-col items-center pt-0">
+      {/* SINGLE PERSISTENT MORPHING SHELL (Nusa-style liquid spring) */}
+      <div
+        onMouseEnter={handleShellMouseEnter}
+        onMouseLeave={handleShellMouseLeave}
+        onWheel={handleShellWheel}
+        style={{
+          width: `${expanded ? expandedWidth : collapsedWidth}px`,
+          height: `${expanded ? expandedHeight : collapsedHeight}px`,
+          borderBottomLeftRadius: expanded ? "26px" : "20px",
+          borderBottomRightRadius: expanded ? "26px" : "20px",
+        }}
+        className={`relative overflow-hidden antik-surface border-x border-b backdrop-blur-2xl will-change-[width,height] ${
+          expanded ? "antik-morph-open" : "antik-morph-close"
+        } ${islandBorderAccent}`}
+      >
+        {/* Collapsed Notch Layer — smoothly fades & shrinks out as island blooms */}
+        <div
+          className={`absolute inset-x-0 top-0 antik-pill-fade ${
+            expanded
+              ? "opacity-0 scale-95 pointer-events-none"
+              : "opacity-100 scale-100 pointer-events-auto"
+          }`}
+        >
+          <NotchCollapsed
+            agent={agent}
+            elapsedSecs={elapsedSecs}
+            media={media}
+            focusRunning={focus.isRunning}
+            focusRemainingSecs={focus.remainingSecs}
+            prayerAlert={prayer.activeAlert}
+            vitals={vitals}
+            onExpand={() => {
+              clearHoverTimers();
+              setExpanded(true);
+              setPinned(true);
+            }}
+          />
+        </div>
+
+        {/* Expanded Island Layer — fixed inner width so content never reflows during morph! */}
+        <div
+          style={{ width: `${expandedWidth}px` }}
+          className={`mx-auto ${
+            expanded
+              ? "antik-content-enter opacity-100 translate-y-0 scale-100 blur-0 pointer-events-auto"
+              : "antik-content-exit opacity-0 -translate-y-2 scale-[0.94] blur-[6px] pointer-events-none"
+          }`}
+        >
+          <TopStatusBar
+            activeTab={activeTab}
+            agent={agent}
+            media={media}
+            nextPrayer={prayer.nextPrayer}
+            vitals={vitals}
+            pinned={pinned}
+            onTogglePin={() => setPinned((p) => !p)}
+            onSelectTab={handleSelectTab}
+            onCollapse={handleCollapseNow}
+          />
+
+          {/* Live Alert Strip (Prayer Time or Water Reminder) */}
+          {prayer.activeAlert && (
+            <div className="mx-3.5 mt-1.5 flex items-center justify-between rounded-xl bg-teal-500/20 border border-teal-400/35 px-3 py-1.5 text-[11px] text-teal-100">
+              <div className="flex items-center gap-2">
+                <MoonStar className="h-3.5 w-3.5 text-teal-300 shrink-0" />
+                <span>
+                  {prayer.activeAlert.kind === "now" ? (
+                    <>
+                      <strong>{prayer.activeAlert.prayerName}</strong> namozi vaqti kirdi (
+                      {prayer.activeAlert.time})
+                    </>
+                  ) : (
+                    <>
+                      <strong>{prayer.activeAlert.prayerName}</strong> namoziga{" "}
+                      {prayer.activeAlert.minutesLeft} daqiqa qoldi ({prayer.activeAlert.time})
+                    </>
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={prayer.dismissAlert}
+                className="rounded-full p-0.5 hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {!prayer.activeAlert && focus.waterToast && (
+            <div className="mx-3.5 mt-1.5 flex items-center justify-between rounded-xl bg-sky-500/20 border border-sky-400/35 px-3 py-1.5 text-[11px] text-sky-100">
+              <div className="flex items-center gap-2">
+                <Droplets className="h-3.5 w-3.5 text-sky-300 shrink-0" />
+                <span>{focus.waterToast}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={focus.addWaterGlass}
+                  className="rounded-md bg-sky-400/25 px-2 py-0.5 text-[10px] font-semibold hover:bg-sky-400/35 cursor-pointer"
+                >
+                  +1 stakan
+                </button>
+                <button
+                  type="button"
+                  onClick={focus.dismissWaterToast}
+                  className="rounded-full p-0.5 hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Active View with directional wheel-scroll slide transition */}
+          <div
+            key={activeTab}
+            className={tabDir === "next" ? "tab-enter-next" : "tab-enter-prev"}
+          >
+          {activeTab === "home" && (
+            <HomeView
+              agent={agent}
+              elapsedSecs={elapsedSecs}
+              media={media}
+              focusRunning={focus.isRunning}
+              focusRemainingSecs={focus.remainingSecs}
+              focusRemainingMins={focus.remainingMinsLabel}
+              waterGlasses={focus.waterGlasses}
+              city={prayer.city}
+              nextPrayer={prayer.nextPrayer}
+              onOpenAntigravity={handleOpenAntigravity}
+              onTogglePlay={togglePlay}
+              onToggleFocus={focus.toggleTimer}
+              onSelectTab={handleSelectTab}
+            />
+          )}
+
+          {activeTab === "antigravity" && (
+            <AntigravityView
+              agent={agent}
+              elapsedSecs={elapsedSecs}
+              hookStatus={hookStatus}
+              onRunDemo={runDemoSimulation}
+              onInstallHooks={handleInstallHooks}
+            />
+          )}
+
+          {activeTab === "music" && (
+            <MusicView
+              media={media}
+              lyrics={lyrics}
+              lyricsLoading={lyricsLoading}
+              activeLyricIndex={activeLyricIndex}
+              onTogglePlay={togglePlay}
+              onPrev={prevTrack}
+              onNext={nextTrack}
+            />
+          )}
+
+          {activeTab === "focus" && (
+            <FocusView
+              durationMins={focus.durationMins}
+              remainingSecs={focus.remainingSecs}
+              isRunning={focus.isRunning}
+              waterGlasses={focus.waterGlasses}
+              waterReminderEnabled={focus.waterReminderEnabled}
+              waterReminderMins={focus.waterReminderMins}
+              onToggleTimer={focus.toggleTimer}
+              onResetTimer={focus.resetTimer}
+              onSelectPreset={focus.selectPreset}
+              onAddWater={focus.addWaterGlass}
+              onRemoveWater={focus.removeWaterGlass}
+              onToggleWaterReminder={focus.toggleWaterReminder}
+            />
+          )}
+
+          {activeTab === "prayer" && (
+            <PrayerView
+              city={prayer.city}
+              timings={prayer.timings}
+              nextPrayer={prayer.nextPrayer}
+              currentPrayerKey={prayer.currentPrayerKey}
+              remindersEnabled={prayer.remindersEnabled}
+              remindMinutesBefore={prayer.remindMinutesBefore}
+              onChangeCity={prayer.setCityId}
+              onToggleReminders={prayer.toggleReminders}
+              onTestAlert={prayer.triggerTestPrayerAlert}
+            />
+          )}
+
+          {activeTab === "shelf" && (
+            <ShelfView
+              files={shelfFiles}
+              isDragging={isDraggingFile}
+              onOpenFile={openShelfFile}
+              onRevealFile={revealShelfFile}
+              onRemoveFile={(p) => setShelfFiles((prev) => prev.filter((f) => f.path !== p))}
+              onClearAll={() => setShelfFiles([])}
+              onAddBrowserFiles={handleAddBrowserFiles}
+            />
+          )}
+
+          {activeTab === "todo" && (
+            <TodoView
+              todos={todos}
+              onAdd={handleAddTodo}
+              onToggle={handleToggleTodo}
+              onDelete={handleDeleteTodo}
+            />
+          )}
+
+          {activeTab === "tools" && <ToolsView city={prayer.city} />}
+
+          {activeTab === "settings" && (
+            <SettingsView
+              hookStatus={hookStatus}
+              installingHooks={installingHooks}
+              remindMinutesBefore={prayer.remindMinutesBefore}
+              hoverToOpen={hoverToOpen}
+              onInstallHooks={handleInstallHooks}
+              onRunDemo={() => {
+                setActiveTab("home");
+                runDemoSimulation();
+              }}
+              onChangeRemindMins={prayer.setRemindMinutesBefore}
+              onToggleHoverToOpen={() => setHoverToOpen((v) => !v)}
+            />
+          )}
+          </div>
+
+          <BottomDock
+            activeTab={activeTab}
+            agentStatus={agent.status}
+            shelfCount={shelfFiles.length}
+            onSelectTab={handleSelectTab}
+          />
+        </div>
+      </div>
+    </div>
+  );
+
+  if (inTauri) {
+    return islandContent;
+  }
+
+  return (
+    <div className="relative flex h-screen w-screen flex-col items-center justify-between bg-[radial-gradient(ellipse_at_bottom,#0e4a5c_0%,#091322_52%,#02060d_100%)]">
+      {islandContent}
+
+      <div className="mb-6 flex items-center gap-3 rounded-full bg-black/60 border border-white/10 px-4 py-2 text-[12px] text-white/80 backdrop-blur-xl shadow-2xl">
+        <span className="text-cyan-200/75">
+          Sichqonchani tepaga — Notch ustiga olib boring!
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setExpanded(true);
+            setPinned(true);
+            runDemoSimulation();
+          }}
+          className="flex items-center gap-1.5 rounded-full bg-cyan-500/25 border border-cyan-400/40 px-3 py-1 font-semibold text-cyan-100 hover:bg-cyan-500/35 transition cursor-pointer"
+        >
+          <Play className="h-3 w-3 fill-current" />
+          Antigravity Demo
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,222 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    color: #f8fafc;
+    font-family: "Segoe UI Variable", "Inter", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+}
+
+/* True Nusa / Dynamic Island liquid spring morphing */
+.antik-morph-open {
+  transition:
+    width 460ms cubic-bezier(0.22, 1.14, 0.36, 1),
+    height 460ms cubic-bezier(0.22, 1.14, 0.36, 1),
+    border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 420ms ease,
+    border-color 320ms ease;
+}
+
+.antik-morph-close {
+  transition:
+    width 340ms cubic-bezier(0.4, 0, 0.2, 1),
+    height 340ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-radius 320ms cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 300ms ease,
+    border-color 260ms ease;
+}
+
+.antik-content-enter {
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1) 90ms,
+    transform 360ms cubic-bezier(0.22, 1.08, 0.36, 1) 60ms,
+    filter 280ms ease 60ms;
+}
+
+.antik-content-exit {
+  transition:
+    opacity 140ms ease,
+    transform 180ms ease,
+    filter 140ms ease;
+}
+
+.antik-pill-fade {
+  transition:
+    opacity 200ms ease,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Tactile directional slide when scrolling or switching tabs */
+@keyframes tab-slide-next {
+  from {
+    opacity: 0.25;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tab-slide-prev {
+  from {
+    opacity: 0.25;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.tab-enter-next {
+  animation: tab-slide-next 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tab-enter-prev {
+  animation: tab-slide-prev 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Subtle obsidian micro-dot matrix for Antik's signature texture */
+.antik-surface {
+  background-color: rgba(6, 8, 13, 0.96);
+  background-image:
+    radial-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(15, 23, 42, 0.42) 0%, rgba(4, 6, 11, 0.98) 100%);
+  background-size: 16px 16px, 100% 100%;
+}
+
+/* Antik Original Palette: Samarkand Teal, Orbital Violet-Cyan, Obsidian Gold */
+.antik-card-idle {
+  background:
+    radial-gradient(circle at 88% 14%, rgba(34, 211, 238, 0.2), transparent 52%),
+    radial-gradient(ellipse 90% 80% at 15% 110%, rgba(59, 130, 246, 0.26), transparent 65%),
+    linear-gradient(155deg, rgba(16, 22, 34, 0.94) 0%, rgba(8, 11, 18, 0.98) 100%);
+}
+
+.antik-card-working {
+  background:
+    radial-gradient(circle at 86% 18%, rgba(6, 182, 212, 0.42), transparent 54%),
+    radial-gradient(ellipse 95% 85% at 16% 115%, rgba(139, 92, 246, 0.52), rgba(76, 29, 149, 0.16) 58%, transparent 82%),
+    linear-gradient(155deg, rgba(18, 16, 36, 0.95) 0%, rgba(8, 11, 20, 0.98) 100%);
+}
+
+.antik-card-done-teal {
+  background:
+    radial-gradient(circle at 86% 16%, rgba(45, 212, 191, 0.46), transparent 54%),
+    radial-gradient(ellipse 95% 85% at 18% 115%, rgba(14, 165, 233, 0.5), rgba(15, 118, 110, 0.18) 58%, transparent 82%),
+    linear-gradient(155deg, rgba(10, 26, 34, 0.95) 0%, rgba(7, 14, 20, 0.98) 100%);
+}
+
+.antik-card-done-emerald {
+  background:
+    radial-gradient(circle at 86% 18%, rgba(52, 211, 153, 0.44), transparent 54%),
+    radial-gradient(ellipse 95% 85% at 18% 115%, rgba(16, 185, 129, 0.46), transparent 76%),
+    linear-gradient(155deg, rgba(10, 26, 22, 0.95) 0%, rgba(7, 15, 13, 0.98) 100%);
+}
+
+.antik-card-error {
+  background:
+    radial-gradient(circle at 86% 18%, rgba(251, 113, 133, 0.42), transparent 54%),
+    radial-gradient(ellipse 95% 85% at 18% 115%, rgba(225, 29, 72, 0.42), transparent 78%),
+    linear-gradient(155deg, rgba(28, 12, 18, 0.95) 0%, rgba(14, 8, 12, 0.98) 100%);
+}
+
+.antik-card-prayer {
+  background:
+    radial-gradient(circle at 92% 50%, rgba(20, 184, 166, 0.34), transparent 55%),
+    radial-gradient(circle at 8% 50%, rgba(251, 191, 36, 0.16), transparent 50%),
+    linear-gradient(135deg, rgba(11, 24, 24, 0.94) 0%, rgba(8, 14, 18, 0.98) 100%);
+}
+
+.antik-card-music {
+  background:
+    radial-gradient(circle at 85% 20%, rgba(244, 63, 94, 0.32), transparent 55%),
+    radial-gradient(ellipse 90% 80% at 15% 115%, rgba(99, 102, 241, 0.28), transparent 70%),
+    linear-gradient(155deg, rgba(20, 14, 28, 0.94) 0%, rgba(9, 10, 16, 0.98) 100%);
+}
+
+.antik-card-music-active {
+  background:
+    radial-gradient(circle at 85% 20%, rgba(244, 63, 94, 0.54), transparent 55%),
+    radial-gradient(ellipse 95% 85% at 15% 115%, rgba(129, 140, 248, 0.38), transparent 72%),
+    linear-gradient(155deg, rgba(26, 14, 30, 0.96) 0%, rgba(11, 10, 18, 0.98) 100%);
+}
+
+.antik-card-focus {
+  background:
+    radial-gradient(circle at 85% 18%, rgba(245, 158, 11, 0.28), transparent 55%),
+    radial-gradient(ellipse 90% 80% at 15% 115%, rgba(56, 189, 248, 0.22), transparent 70%),
+    linear-gradient(155deg, rgba(20, 18, 14, 0.94) 0%, rgba(9, 11, 16, 0.98) 100%);
+}
+
+.antik-card-focus-active {
+  background:
+    radial-gradient(circle at 85% 18%, rgba(251, 191, 36, 0.5), transparent 58%),
+    radial-gradient(ellipse 95% 85% at 15% 115%, rgba(14, 165, 233, 0.34), transparent 74%),
+    linear-gradient(155deg, rgba(26, 21, 13, 0.96) 0%, rgba(10, 13, 19, 0.98) 100%);
+}
+
+/* Orbital rotation animation for Antik Antigravity emblem */
+@keyframes orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-orbit {
+  animation: orbit-spin 4.5s linear infinite;
+}
+
+.animate-orbit-fast {
+  animation: orbit-spin 1.8s linear infinite;
+}
+
+/* Equalizer bar animation */
+@keyframes eq-bounce {
+  0%,
+  100% {
+    height: 4px;
+  }
+  50% {
+    height: 13px;
+  }
+}
+
+.eq-bar-1 {
+  animation: eq-bounce 0.72s ease-in-out infinite;
+}
+.eq-bar-2 {
+  animation: eq-bounce 0.56s ease-in-out 0.14s infinite;
+}
+.eq-bar-3 {
+  animation: eq-bounce 0.84s ease-in-out 0.28s infinite;
+}
+.eq-bar-4 {
+  animation: eq-bounce 0.64s ease-in-out 0.08s infinite;
+}
+
+/* Sleek thin scrollbar */
+.thin-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+}

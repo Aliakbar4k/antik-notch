@@ -1,0 +1,175 @@
+mod antigravity;
+mod media;
+mod shelf;
+mod system;
+
+use antigravity::{
+    check_hooks_installed, install_hooks, start_hook_server, start_transcript_watcher,
+    AgentSnapshot, HookInstallStatus, SharedAgentState,
+};
+use media::{control_media, query_media_state, MediaState};
+use shelf::{inspect_files, open_in_default_app, reveal_file_in_explorer, ShelfFileInfo};
+use system::{read_system_vitals, SystemVitals};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewWindow,
+};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+fn anchor_window_top_center(window: &WebviewWindow, width: f64, height: f64) {
+    let _ = window.set_size(LogicalSize::new(width, height));
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let scale = monitor.scale_factor();
+        let screen_w = monitor.size().width as f64 / scale;
+        let x = ((screen_w - width) / 2.0).max(0.0);
+        let _ = window.set_position(LogicalPosition::new(x, 0.0));
+    }
+}
+
+#[tauri::command]
+fn set_island_bounds(window: WebviewWindow, width: f64, height: f64) {
+    anchor_window_top_center(&window, width, height);
+}
+
+#[tauri::command]
+fn get_antigravity_state(state: State<'_, SharedAgentState>) -> AgentSnapshot {
+    state
+        .snapshot
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn acknowledge_antigravity_done(state: State<'_, SharedAgentState>) -> AgentSnapshot {
+    state.mark_done_viewed()
+}
+
+#[tauri::command]
+fn reset_antigravity_idle(state: State<'_, SharedAgentState>) -> AgentSnapshot {
+    state.reset_to_idle()
+}
+
+#[tauri::command]
+fn check_antigravity_hooks() -> HookInstallStatus {
+    check_hooks_installed()
+}
+
+#[tauri::command]
+fn install_antigravity_hooks() -> Result<HookInstallStatus, String> {
+    install_hooks()
+}
+
+#[tauri::command]
+async fn get_media_state() -> MediaState {
+    tokio::task::spawn_blocking(query_media_state)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn media_control(action: String) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || control_media(&action))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn inspect_shelf_files(paths: Vec<String>) -> Vec<ShelfFileInfo> {
+    inspect_files(paths)
+}
+
+#[tauri::command]
+fn open_shelf_file(path: String) -> Result<(), String> {
+    open_in_default_app(&path)
+}
+
+#[tauri::command]
+fn reveal_shelf_file(path: String) -> Result<(), String> {
+    reveal_file_in_explorer(&path)
+}
+
+#[tauri::command]
+fn get_system_vitals() -> SystemVitals {
+    read_system_vitals()
+}
+
+fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let toggle_item = MenuItem::with_id(app, "toggle", "Orolchani ochish / yopish", true, None::<&str>)?;
+    let hooks_item = MenuItem::with_id(app, "hooks", "Antigravity'ga ulash", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Chiqish", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&toggle_item, &hooks_item, &quit_item])?;
+
+    let mut builder = TrayIconBuilder::new()
+        .tooltip("Antik — Antigravity Dynamic Island")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "toggle" => {
+                let _ = app.emit("toggle-island", ());
+            }
+            "hooks" => {
+                let _ = install_hooks();
+                let _ = app.emit("hooks-updated", ());
+            }
+            "quit" => {
+                app.exit(0);
+            }
+            _ => {}
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+
+    builder.build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let agent_state = SharedAgentState::new(handle.clone());
+            start_hook_server(agent_state.clone());
+            start_transcript_watcher(agent_state.clone());
+            app.manage(agent_state);
+
+            if let Some(window) = app.get_webview_window("main") {
+                anchor_window_top_center(&window, 280.0, 50.0);
+            }
+
+            let _ = setup_tray(&handle);
+
+            // Global shortcut Ctrl + Alt + T (same as TwoCode video)
+            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyT);
+            let app_for_shortcut = handle.clone();
+            let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _sc, event| {
+                if event.state() == ShortcutState::Pressed {
+                    let _ = app_for_shortcut.emit("toggle-island", ());
+                }
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            set_island_bounds,
+            get_antigravity_state,
+            acknowledge_antigravity_done,
+            reset_antigravity_idle,
+            check_antigravity_hooks,
+            install_antigravity_hooks,
+            get_media_state,
+            media_control,
+            inspect_shelf_files,
+            open_shelf_file,
+            reveal_shelf_file,
+            get_system_vitals,
+        ])
+        .run(tauri::generate_context!())
+        .expect("Antik ishga tushirishda xatolik yuz berdi");
+}

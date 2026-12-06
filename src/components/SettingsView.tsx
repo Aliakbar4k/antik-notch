@@ -1,0 +1,134 @@
+import { CheckCircle2, MousePointerClick, Orbit, Play, Plug } from "lucide-react";
+import type { HookInstallStatus } from "../types";
+
+interface SettingsViewProps {
+  hookStatus: HookInstallStatus;
+  installingHooks: boolean;
+  remindMinutesBefore: number;
+  hoverToOpen: boolean;
+  onInstallHooks: () => void;
+  onRunDemo: () => void;
+  onChangeRemindMins: (mins: number) => void;
+  onToggleHoverToOpen: () => void;
+}
+
+export function SettingsView({
+  hookStatus,
+  installingHooks,
+  remindMinutesBefore,
+  hoverToOpen,
+  onInstallHooks,
+  onRunDemo,
+  onChangeRemindMins,
+  onToggleHoverToOpen,
+}: SettingsViewProps) {
+  return (
+    <div className="px-3.5 py-2 h-[150px]">
+      <div className="grid h-full grid-cols-[1.28fr_1fr] gap-2.5">
+        {/* Left: Antigravity 1-click Hook Setup */}
+        <div className="flex flex-col justify-between rounded-2xl border border-cyan-400/20 antik-card-idle p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-white">
+                <Orbit className="h-3.5 w-3.5 text-cyan-300" />
+                <span>Antigravity integratsiyasi</span>
+              </div>
+              <p className="mt-0.5 text-[10px] text-white/55 leading-snug">
+                {hookStatus.message}
+              </p>
+            </div>
+            {hookStatus.installed && (
+              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+            )}
+          </div>
+
+          <div className="truncate rounded-lg bg-black/50 border border-white/[0.06] px-2 py-1 font-mono text-[9.5px] text-white/50">
+            {hookStatus.hooksPath}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onInstallHooks}
+              disabled={installingHooks}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-cyan-500/25 border border-cyan-400/40 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-500/35 transition cursor-pointer disabled:opacity-50"
+            >
+              <Plug className="h-3.5 w-3.5" />
+              {installingHooks
+                ? "Ulanmoqda..."
+                : hookStatus.installed
+                  ? "Qayta ulash"
+                  : "1 bosishda ulash"}
+            </button>
+            <button
+              type="button"
+              onClick={onRunDemo}
+              className="flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20 transition cursor-pointer"
+              title="Antigravity jonli animatsiyasini sinash"
+            >
+              <Play className="h-3 w-3 fill-current" />
+              Demo
+            </button>
+          </div>
+        </div>
+
+        {/* Right: Hover-to-open toggle + Prayer reminder timing */}
+        <div className="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#0b0e16] p-3">
+          {/* Auto-open on hover toggle */}
+          <button
+            type="button"
+            onClick={onToggleHoverToOpen}
+            className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] border border-white/[0.07] px-2.5 py-2 hover:bg-white/[0.08] transition cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <MousePointerClick className="h-3.5 w-3.5 text-cyan-300 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[10.5px] font-semibold text-white truncate">
+                  Kursor ustida ochish
+                </div>
+                <div className="text-[9px] text-white/45 truncate">
+                  Sichqoncha kelganda avto
+                </div>
+              </div>
+            </div>
+            <span
+              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                hoverToOpen ? "bg-cyan-400" : "bg-white/20"
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 rounded-full bg-black transition-transform ${
+                  hoverToOpen ? "translate-x-3.5" : "translate-x-0.5"
+                }`}
+              />
+            </span>
+          </button>
+
+          {/* Prayer reminder lead time */}
+          <div>
+            <div className="flex items-center justify-between text-[10.5px] font-semibold text-white/80">
+              <span>Namoz eslatmasi</span>
+              <span className="font-mono text-[9.5px] text-white/40">Ctrl+Alt+T</span>
+            </div>
+            <div className="mt-1.5 flex items-center gap-1">
+              {[5, 10, 15].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onChangeRemindMins(m)}
+                  className={`flex-1 rounded-lg py-1 text-[10px] font-medium transition cursor-pointer ${
+                    remindMinutesBefore === m
+                      ? "bg-teal-500/25 text-teal-200 border border-teal-400/40"
+                      : "bg-white/[0.06] text-white/55 hover:text-white"
+                  }`}
+                >
+                  {m}d oldin
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

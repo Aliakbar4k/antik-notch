@@ -1,0 +1,123 @@
+import type {
+  AgentSnapshot,
+  HookInstallStatus,
+  MediaState,
+  ShelfFileInfo,
+  SystemVitals,
+} from "../types";
+
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: unknown;
+  }
+}
+
+export const isTauri = (): boolean =>
+  typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
+
+async function invokeSafe<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
+  if (!isTauri()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<T>(cmd, args);
+  } catch (err) {
+    console.warn(`[Antik IPC] ${cmd}:`, err);
+    return null;
+  }
+}
+
+export async function listenEvent<T>(
+  eventName: string,
+  handler: (payload: T) => void
+): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<T>(eventName, (event) => handler(event.payload));
+  return unlisten;
+}
+
+export async function setIslandBounds(width: number, height: number): Promise<void> {
+  await invokeSafe("set_island_bounds", { width, height });
+}
+
+export async function getAntigravityState(): Promise<AgentSnapshot | null> {
+  return invokeSafe<AgentSnapshot>("get_antigravity_state");
+}
+
+export async function acknowledgeAntigravityDone(): Promise<AgentSnapshot | null> {
+  return invokeSafe<AgentSnapshot>("acknowledge_antigravity_done");
+}
+
+export async function resetAntigravityIdle(): Promise<AgentSnapshot | null> {
+  return invokeSafe<AgentSnapshot>("reset_antigravity_idle");
+}
+
+export async function checkAntigravityHooks(): Promise<HookInstallStatus> {
+  const res = await invokeSafe<HookInstallStatus>("check_antigravity_hooks");
+  return (
+    res ?? {
+      installed: false,
+      hooksPath: "~/.gemini/config/hooks.json",
+      scriptPath: "~/.antik-notch/antigravity-hook.mjs",
+      message: "Brauzer ko‘rish rejimi (Tauri oynasida to‘liq ulanadi)",
+    }
+  );
+}
+
+export async function installAntigravityHooks(): Promise<HookInstallStatus> {
+  const res = await invokeSafe<HookInstallStatus>("install_antigravity_hooks");
+  return (
+    res ?? {
+      installed: true,
+      hooksPath: "~/.gemini/config/hooks.json",
+      scriptPath: "~/.antik-notch/antigravity-hook.mjs",
+      message: "Demo rejimida ulandi (Tauri ilovasida hooks.json ga yoziladi)",
+    }
+  );
+}
+
+export async function getMediaState(): Promise<MediaState | null> {
+  return invokeSafe<MediaState>("get_media_state");
+}
+
+export async function mediaControl(action: "toggle" | "next" | "prev"): Promise<boolean> {
+  const res = await invokeSafe<boolean>("media_control", { action });
+  return Boolean(res);
+}
+
+export async function inspectShelfFiles(paths: string[]): Promise<ShelfFileInfo[]> {
+  const res = await invokeSafe<ShelfFileInfo[]>("inspect_shelf_files", { paths });
+  return res ?? [];
+}
+
+export async function openShelfFile(path: string): Promise<void> {
+  await invokeSafe("open_shelf_file", { path });
+}
+
+export async function revealShelfFile(path: string): Promise<void> {
+  await invokeSafe("reveal_shelf_file", { path });
+}
+
+export async function getSystemVitals(): Promise<SystemVitals | null> {
+  return invokeSafe<SystemVitals>("get_system_vitals");
+}
+
+export async function sendOsNotification(title: string, body: string): Promise<void> {
+  if (isTauri()) {
+    try {
+      const notif = await import("@tauri-apps/plugin-notification");
+      let granted = await notif.isPermissionGranted();
+      if (!granted) {
+        const perm = await notif.requestPermission();
+        granted = perm === "granted";
+      }
+      if (granted) {
+        notif.sendNotification({ title, body });
+      }
+    } catch {
+      // Ignore notification permission errors
+    }
+  } else if ("Notification" in window && Notification.permission === "granted") {
+    new Notification(title, { body });
+  }
+}
