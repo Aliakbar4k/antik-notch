@@ -14,7 +14,8 @@ use shelf::{
 };
 use std::sync::{Arc, Mutex};
 use system::{
-    disable_dwm_edge_shadow, read_battery_info, start_cursor_hit_loop, BatteryInfo, IslandHitState,
+    disable_dwm_edge_shadow, is_autostart_enabled, read_battery_info, set_autostart_enabled,
+    start_cursor_hit_loop, BatteryInfo, IslandHitState,
 };
 use tauri::{
     menu::{Menu, MenuItem},
@@ -126,6 +127,16 @@ fn get_battery_info() -> BatteryInfo {
     read_battery_info()
 }
 
+#[tauri::command]
+fn get_autostart() -> bool {
+    is_autostart_enabled()
+}
+
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    set_autostart_enabled(enabled)
+}
+
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let toggle_item =
         MenuItem::with_id(app, "toggle", "Orolchani ochish / yopish", true, None::<&str>)?;
@@ -208,6 +219,8 @@ pub fn run() {
             copy_shelf_file,
             pick_shelf_files,
             get_battery_info,
+            get_autostart,
+            set_autostart,
         ])
         .run(tauri::generate_context!())
         .expect("Antik ishga tushirishda xatolik yuz berdi");

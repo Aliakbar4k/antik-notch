@@ -1,4 +1,4 @@
-import { CheckCircle2, MousePointerClick, Orbit, Play, Plug, RefreshCw } from "lucide-react";
+import { CheckCircle2, MousePointerClick, Orbit, Play, Plug, Power, RefreshCw } from "lucide-react";
 import type { HookInstallStatus } from "../types";
 
 interface SettingsViewProps {
@@ -6,11 +6,13 @@ interface SettingsViewProps {
   installingHooks: boolean;
   remindMinutesBefore: number;
   hoverToOpen: boolean;
+  autostart: boolean;
   onInstallHooks: () => void;
   onRefreshHooks: () => void;
   onRunDemo: () => void;
   onChangeRemindMins: (mins: number) => void;
   onToggleHoverToOpen: () => void;
+  onToggleAutostart: () => void;
 }
 
 export function SettingsView({
@@ -18,17 +20,19 @@ export function SettingsView({
   installingHooks,
   remindMinutesBefore,
   hoverToOpen,
+  autostart,
   onInstallHooks,
   onRefreshHooks,
   onRunDemo,
   onChangeRemindMins,
   onToggleHoverToOpen,
+  onToggleAutostart,
 }: SettingsViewProps) {
   const connected = hookStatus.installed || hookStatus.brainDetected;
 
   return (
     <div className="px-3.5 py-2 h-[150px]">
-      <div className="grid h-full grid-cols-[1.32fr_1fr] gap-2.5">
+      <div className="grid h-full grid-cols-[1.28fr_1.04fr] gap-2.5">
         {/* Left: Antigravity Live Connection Status & 1-click Hook Setup */}
         <div className="flex flex-col justify-between rounded-2xl border border-cyan-400/20 antik-card-idle p-3">
           <div className="flex items-start justify-between gap-2">
@@ -52,7 +56,6 @@ export function SettingsView({
             </button>
           </div>
 
-          {/* Live diagnostic chips: Hooks + Brain Watcher + Local Bridge */}
           <div className="flex items-center gap-1.5 text-[9.5px]">
             <span
               className={`rounded-md border px-1.5 py-0.5 font-medium ${
@@ -109,23 +112,48 @@ export function SettingsView({
           </div>
         </div>
 
-        {/* Right: Hover-to-open toggle + Prayer reminder timing */}
-        <div className="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#0b0e16] p-3">
+        {/* Right: Autostart + Hover-to-open + Prayer reminder */}
+        <div className="flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#0b0e16] p-2.5">
+          {/* Windows Autostart switch */}
+          <button
+            type="button"
+            onClick={onToggleAutostart}
+            className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.04] border border-white/[0.07] px-2 py-1.5 hover:bg-white/[0.08] transition cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Power
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  autostart ? "text-emerald-300" : "text-white/45"
+                }`}
+              />
+              <span className="text-[10.5px] font-semibold text-white truncate">
+                Windows bilan ochilish
+              </span>
+            </div>
+            <span
+              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                autostart ? "bg-emerald-400" : "bg-white/20"
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 rounded-full bg-black transition-transform ${
+                  autostart ? "translate-x-3.5" : "translate-x-0.5"
+                }`}
+              />
+            </span>
+          </button>
+
+          {/* Hover-to-open switch */}
           <button
             type="button"
             onClick={onToggleHoverToOpen}
-            className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] border border-white/[0.07] px-2.5 py-2 hover:bg-white/[0.08] transition cursor-pointer text-left"
+            className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.04] border border-white/[0.07] px-2 py-1.5 hover:bg-white/[0.08] transition cursor-pointer text-left"
           >
             <div className="flex items-center gap-1.5 min-w-0">
               <MousePointerClick className="h-3.5 w-3.5 text-cyan-300 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-[10.5px] font-semibold text-white truncate">
-                  Kursor ustida ochish
-                </div>
-                <div className="text-[9px] text-white/45 truncate">
-                  Sichqoncha kelganda avto
-                </div>
-              </div>
+              <span className="text-[10.5px] font-semibold text-white truncate">
+                Kursor ustida ochish
+              </span>
             </div>
             <span
               className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
@@ -140,24 +168,22 @@ export function SettingsView({
             </span>
           </button>
 
-          <div>
-            <div className="flex items-center justify-between text-[10.5px] font-semibold text-white/80">
-              <span>Namoz eslatmasi</span>
-              <span className="font-mono text-[9.5px] text-white/40">Ctrl+Alt+T</span>
-            </div>
-            <div className="mt-1.5 flex items-center gap-1">
+          {/* Prayer reminder lead time */}
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] font-medium text-white/65 shrink-0">Namoz:</span>
+            <div className="flex flex-1 items-center gap-1">
               {[5, 10, 15].map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => onChangeRemindMins(m)}
-                  className={`flex-1 rounded-lg py-1 text-[10px] font-medium transition cursor-pointer ${
+                  className={`flex-1 rounded-md py-0.5 text-[10px] font-medium transition cursor-pointer ${
                     remindMinutesBefore === m
                       ? "bg-teal-500/25 text-teal-200 border border-teal-400/40"
                       : "bg-white/[0.06] text-white/55 hover:text-white"
                   }`}
                 >
-                  {m}d oldin
+                  {m}d
                 </button>
               ))}
             </div>

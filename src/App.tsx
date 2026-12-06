@@ -3,6 +3,7 @@ import { Droplets, MoonStar, Play, X } from "lucide-react";
 import type { IslandTab, ShelfFileInfo, TodoColor, TodoFont, TodoItem } from "./types";
 import {
   copyShelfFile,
+  getAutostart,
   inspectShelfFiles,
   isTauri,
   listenEvent,
@@ -10,6 +11,7 @@ import {
   openShelfFile,
   pickShelfFiles,
   revealShelfFile,
+  setAutostart,
   setIslandHitRegion,
 } from "./lib/tauri";
 import { useAntigravity } from "./hooks/useAntigravity";
@@ -98,6 +100,7 @@ export function App() {
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [hoverToOpen, setHoverToOpen] = useState<boolean>(loadHoverPref);
+  const [autostart, setAutostartState] = useState(false);
   const [activeTab, setActiveTab] = useState<IslandTab>("home");
   const [tabDir, setTabDir] = useState<"next" | "prev">("next");
 
@@ -155,6 +158,15 @@ export function App() {
       // Ignore
     }
   }, [hoverToOpen]);
+
+  useEffect(() => {
+    getAutostart().then(setAutostartState);
+  }, []);
+
+  const handleToggleAutostart = useCallback(async () => {
+    const next = await setAutostart(!autostart);
+    setAutostartState(next);
+  }, [autostart]);
 
   const clearHoverTimers = useCallback(() => {
     if (openTimerRef.current) {
@@ -705,6 +717,7 @@ export function App() {
               installingHooks={installingHooks}
               remindMinutesBefore={prayer.remindMinutesBefore}
               hoverToOpen={hoverToOpen}
+              autostart={autostart}
               onInstallHooks={handleInstallHooks}
               onRefreshHooks={refreshHookStatus}
               onRunDemo={() => {
@@ -713,6 +726,7 @@ export function App() {
               }}
               onChangeRemindMins={prayer.setRemindMinutesBefore}
               onToggleHoverToOpen={() => setHoverToOpen((v) => !v)}
+              onToggleAutostart={handleToggleAutostart}
             />
           )}
           </div>

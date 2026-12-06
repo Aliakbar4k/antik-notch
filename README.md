@@ -45,7 +45,7 @@
 ## Yuklab olish (Windows `.exe`)
 
 Tayyor o‘rnatuvchi fayllarni [GitHub Releases](../../releases) bo‘limidan yuklab oling:
-- **`Antik_1.3.0_x64-setup.exe`** — standart Windows o‘rnatuvchi
+- **`Antik_1.3.1_x64-setup.exe`** — standart Windows o‘rnatuvchi
 - **`Antik-portable.exe`** — o‘rnatmasdan ishga tushirish uchun portativ fayl
 
 ---

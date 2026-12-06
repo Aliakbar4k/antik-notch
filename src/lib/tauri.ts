@@ -154,6 +154,16 @@ export async function getBatteryInfo(): Promise<BatteryInfo | null> {
   return invokeSafe<BatteryInfo>("get_battery_info");
 }
 
+export async function getAutostart(): Promise<boolean> {
+  const res = await invokeSafe<boolean>("get_autostart");
+  return Boolean(res);
+}
+
+export async function setAutostart(enabled: boolean): Promise<boolean> {
+  const res = await invokeSafe<boolean>("set_autostart", { enabled });
+  return res ?? enabled;
+}
+
 export async function sendOsNotification(title: string, body: string): Promise<void> {
   if (isTauri()) {
     try {

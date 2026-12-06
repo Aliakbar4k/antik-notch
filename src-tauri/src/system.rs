@@ -192,3 +192,68 @@ pub fn start_cursor_hit_loop(window: WebviewWindow, hit_state: Arc<Mutex<IslandH
 
 #[cfg(not(target_os = "windows"))]
 pub fn start_cursor_hit_loop(_window: WebviewWindow, _hit_state: Arc<Mutex<IslandHitState>>) {}
+
+const AUTOSTART_REG_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const AUTOSTART_VALUE_NAME: &str = "AntikNotch";
+
+#[cfg(target_os = "windows")]
+pub fn is_autostart_enabled() -> bool {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    Command::new("reg")
+        .args(["query", AUTOSTART_REG_KEY, "/v", AUTOSTART_VALUE_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn is_autostart_enabled() -> bool {
+    false
+}
+
+#[cfg(target_os = "windows")]
+pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    if enabled {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let quoted = format!("\"{}\"", exe.display());
+        let out = Command::new("reg")
+            .args([
+                "add",
+                AUTOSTART_REG_KEY,
+                "/v",
+                AUTOSTART_VALUE_NAME,
+                "/t",
+                "REG_SZ",
+                "/d",
+                &quoted,
+                "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+
+        if !out.status.success() {
+            return Err("Avto-ishga tushirishni yoqib bo‘lmadi".to_string());
+        }
+        Ok(true)
+    } else {
+        let _ = Command::new("reg")
+            .args(["delete", AUTOSTART_REG_KEY, "/v", AUTOSTART_VALUE_NAME, "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        Ok(false)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_autostart_enabled(_enabled: bool) -> Result<bool, String> {
+    Ok(false)
+}
