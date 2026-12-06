@@ -9,7 +9,10 @@ use antigravity::{
 };
 use media::{control_media, query_media_state, MediaState};
 use shelf::{inspect_files, open_in_default_app, reveal_file_in_explorer, ShelfFileInfo};
-use system::{read_system_vitals, SystemVitals};
+use std::sync::{Arc, Mutex};
+use system::{
+    disable_dwm_edge_shadow, read_battery_info, start_cursor_hit_loop, BatteryInfo, IslandHitState,
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -17,19 +20,32 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-fn anchor_window_top_center(window: &WebviewWindow, width: f64, height: f64) {
-    let _ = window.set_size(LogicalSize::new(width, height));
+const OVERLAY_WIDTH: f64 = 668.0;
+const OVERLAY_HEIGHT: f64 = 278.0;
+
+fn anchor_fixed_overlay(window: &WebviewWindow) {
+    let _ = window.set_size(LogicalSize::new(OVERLAY_WIDTH, OVERLAY_HEIGHT));
     if let Ok(Some(monitor)) = window.primary_monitor() {
         let scale = monitor.scale_factor();
         let screen_w = monitor.size().width as f64 / scale;
-        let x = ((screen_w - width) / 2.0).max(0.0);
+        let x = ((screen_w - OVERLAY_WIDTH) / 2.0).max(0.0);
         let _ = window.set_position(LogicalPosition::new(x, 0.0));
     }
+    disable_dwm_edge_shadow(window);
 }
 
 #[tauri::command]
-fn set_island_bounds(window: WebviewWindow, width: f64, height: f64) {
-    anchor_window_top_center(&window, width, height);
+fn set_island_hit_region(
+    hit_state: State<'_, Arc<Mutex<IslandHitState>>>,
+    expanded: bool,
+    width: f64,
+    height: f64,
+) {
+    if let Ok(mut s) = hit_state.lock() {
+        s.expanded = expanded;
+        s.width = width;
+        s.height = height;
+    }
 }
 
 #[tauri::command]
@@ -91,12 +107,13 @@ fn reveal_shelf_file(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn get_system_vitals() -> SystemVitals {
-    read_system_vitals()
+fn get_battery_info() -> BatteryInfo {
+    read_battery_info()
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let toggle_item = MenuItem::with_id(app, "toggle", "Orolchani ochish / yopish", true, None::<&str>)?;
+    let toggle_item =
+        MenuItem::with_id(app, "toggle", "Orolchani ochish / yopish", true, None::<&str>)?;
     let hooks_item = MenuItem::with_id(app, "hooks", "Antigravity'ga ulash", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Chiqish", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&toggle_item, &hooks_item, &quit_item])?;
@@ -128,11 +145,15 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let hit_state = Arc::new(Mutex::new(IslandHitState::default()));
+    let hit_state_for_setup = hit_state.clone();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .setup(|app| {
+        .manage(hit_state)
+        .setup(move |app| {
             let handle = app.handle().clone();
             let agent_state = SharedAgentState::new(handle.clone());
             start_hook_server(agent_state.clone());
@@ -140,12 +161,13 @@ pub fn run() {
             app.manage(agent_state);
 
             if let Some(window) = app.get_webview_window("main") {
-                anchor_window_top_center(&window, 280.0, 50.0);
+                anchor_fixed_overlay(&window);
+                start_cursor_hit_loop(window, hit_state_for_setup);
             }
 
             let _ = setup_tray(&handle);
 
-            // Global shortcut Ctrl + Alt + T (same as TwoCode video)
+            // Global shortcut Ctrl + Alt + T
             let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyT);
             let app_for_shortcut = handle.clone();
             let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _sc, event| {
@@ -157,7 +179,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            set_island_bounds,
+            set_island_hit_region,
             get_antigravity_state,
             acknowledge_antigravity_done,
             reset_antigravity_idle,
@@ -168,7 +190,7 @@ pub fn run() {
             inspect_shelf_files,
             open_shelf_file,
             reveal_shelf_file,
-            get_system_vitals,
+            get_battery_info,
         ])
         .run(tauri::generate_context!())
         .expect("Antik ishga tushirishda xatolik yuz berdi");

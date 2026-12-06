@@ -1,6 +1,6 @@
 [package]
 name = "antik-notch"
-version = "1.0.0"
+version = "1.1.0"
 description = "Antik — Google Antigravity uchun Windows Dynamic Island / Notch ilovasi"
 authors = ["Antik Contributors"]
 license = "MIT"
@@ -33,6 +33,7 @@ windows = { version = "0.58", features = [
   "Foundation",
   "Storage_Streams",
   "Win32_Foundation",
+  "Win32_Graphics_Dwm",
   "Win32_System_Power",
   "Win32_UI_WindowsAndMessaging",
 ] }

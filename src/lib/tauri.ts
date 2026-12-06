@@ -1,9 +1,9 @@
 import type {
   AgentSnapshot,
+  BatteryInfo,
   HookInstallStatus,
   MediaState,
   ShelfFileInfo,
-  SystemVitals,
 } from "../types";
 
 declare global {
@@ -36,8 +36,12 @@ export async function listenEvent<T>(
   return unlisten;
 }
 
-export async function setIslandBounds(width: number, height: number): Promise<void> {
-  await invokeSafe("set_island_bounds", { width, height });
+export async function setIslandHitRegion(
+  expanded: boolean,
+  width: number,
+  height: number
+): Promise<void> {
+  await invokeSafe("set_island_hit_region", { expanded, width, height });
 }
 
 export async function getAntigravityState(): Promise<AgentSnapshot | null> {
@@ -98,8 +102,8 @@ export async function revealShelfFile(path: string): Promise<void> {
   await invokeSafe("reveal_shelf_file", { path });
 }
 
-export async function getSystemVitals(): Promise<SystemVitals | null> {
-  return invokeSafe<SystemVitals>("get_system_vitals");
+export async function getBatteryInfo(): Promise<BatteryInfo | null> {
+  return invokeSafe<BatteryInfo>("get_battery_info");
 }
 
 export async function sendOsNotification(title: string, body: string): Promise<void> {
