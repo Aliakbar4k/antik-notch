@@ -2,8 +2,6 @@
 
 **Antik** — Google **Antigravity** (App, IDE va `agy` CLI) uchun yaratilgan, ekran tepasida **Dynamic Island / Notch** uslubida ishlovchi, yengil va o‘zbek tilidagi **Windows** ilovasi (**Tauri v2 + Rust + React + TypeScript**).
 
-> Original *Samarkand Obsidian & Orbital Plasma* Bento dizayni, Nusa uslubidagi silliq prujinali animatsiya va kundalik foydali vositalar bitta tezkor orolchada.
-
 ---
 
 ## Asosiy imkoniyatlar
